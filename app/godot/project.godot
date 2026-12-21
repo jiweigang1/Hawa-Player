@@ -1,28 +1,37 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
 config_version=5
 
 [application]
+
 config/name="Thru3D Media Player"
-; Preserve existing Windows settings and media history across the display-name change.
+config/version="0.20.6"
+run/main_scene="res://scenes/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Godot/app_userdata/VR Passthrough Player"
-config/version="0.20.6"
-config/distribution_channel="standard"
-run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://branding/thru3d-icon.png"
-boot_splash/image="res://branding/thru3d-boot.png"
 boot_splash/bg_color=Color(0.035, 0.045, 0.06, 1)
-boot_splash/stretch_mode=1
-boot_splash/use_filter=true
+boot_splash/image="res://branding/thru3d-boot.png"
+config/icon="res://branding/thru3d-icon.png"
+config/distribution_channel="standard"
 
 [display]
+
 window/size/viewport_width=1280
 window/size/viewport_height=720
 
 [editor_plugins]
+
 enabled=PackedStringArray("res://addons/quest_player/plugin.cfg")
 
 [rendering]
+
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
@@ -36,25 +45,19 @@ qiyu_menu_decode={
 }
 
 [xr]
+
 openxr/enabled=true
 openxr/reference_space=2
-openxr/default_action_map="res://openxr_action_map.tres"
-; Hold the chosen video/UI quality under segmentation load.
-openxr/extensions/meta/dynamic_resolution=false
 openxr/extensions/hand_tracking=true
 openxr/extensions/hand_interaction_profile=true
-; With this enabled, PICO 0.3 (PICO 4) and 0.13.1 (4 Pro, 4 Ultra) showed no controller
-; ray or model and no trigger selection. PICO hands use the MRTK3 joint fallback.
-openxr/extensions/hand_interaction_profile.pico=false
-; The vendors plugin would ask for every vendor permission the manifest declares at each start; PICO
-; declares eye tracking for gaze and pinch, which asks only when the user enables it (gaze_pinch.gd).
-openxr/extensions/automatically_request_runtime_permissions=false
 openxr/extensions/render_model=true
+shaders/enabled=true
+openxr/extensions/meta/dynamic_resolution=false
+openxr/extensions/hand_interaction_profile.pico=false
+openxr/extensions/automatically_request_runtime_permissions=false
 openxr/extensions/meta/render_model=true
 openxr/extensions/meta/hand_tracking_mesh=true
 openxr/extensions/meta/hand_tracking_aim=true
 openxr/extensions/meta/hand_tracking_aim.pico=false
 openxr/extensions/meta/passthrough=true
 openxr/extensions/meta/composition_layer_settings=true
-shaders/enabled=true
-

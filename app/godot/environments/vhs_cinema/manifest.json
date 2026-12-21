@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "id": "vhs_cinema",
+  "name": "Video Lounge",
+  "units": "metres",
+  "source_version": 1,
+  "model": "cinema.glb",
+  "screen": {
+    "position": [
+      0,
+      1.12,
+      0
+    ],
+    "width": 1.0,
+    "height": 0.75,
+    "aspect_ratio": 1.3333333333333333,
+    "yaw": 0.0
+  },
+  "room": {
+    "width": 3.68,
+    "depth": 4.0,
+    "height": 2.42
+  },
+  "seats": [
+    {
+      "id": "A01",
+      "label": "A01",
+      "row": 1,
+      "column": 1,
+      "eye_position": [
+        0.0,
+        1.12,
+        1.95
+      ],
+      "yaw": 0.0,
+      "exit_position": [
+        -1.1,
+        0,
+        1.85
+      ]
+    }
+  ],
+  "default_seat": "A01",
+  "spawn": {
+    "seat_id": "A01",
+    "eye_position": [
+      0.0,
+      1.12,
+      1.95
+    ],
+    "yaw": 0.0
+  },
+  "walkable": [
+    {
+      "id": "floor",
+      "min": [
+        -1.76,
+        0,
+        -0.72
+      ],
+      "max": [
+        1.76,
+        0,
+        2.9699999999999998
+      ],
+      "height": 0.0
+    }
+  ],
+  "colliders": [
+    {
+      "id": "wall_front",
+      "min": [
+        -1.84,
+        0,
+        -1.05
+      ],
+      "max": [
+        1.84,
+        2.42,
+        -0.72
+      ]
+    },
+    {
+      "id": "wall_rear",
+      "min": [
+        -1.84,
+        0,
+        2.9699999999999998
+      ],
+      "max": [
+        1.84,
+        2.42,
+        3.15
+      ]
+    },
+    {
+      "id": "wall_left",
+      "min": [
+        -1.9400000000000002,
+        0,
+        -0.95
+      ],
+      "max": [
+        -1.76,
+        2.42,
+        3.05
+      ]
+    },
+    {
+      "id": "wall_right",
+      "min": [
+        1.76,
+        0,
+        -0.95
+      ],
+      "max": [
+        1.9400000000000002,
+        2.42,
+        3.05
+      ]
+    },
+    {
+      "id": "door",
+      "min": [
+        -1.72,
+        0,
+        2.925
+      ],
+      "max": [
+        -0.62,
+        2.17,
+        3.05
+      ]
+    },
+    {
+      "id": "door_handle",
+      "min": [
+        -1.6,
+        0.85,
+        2.8649999999999998
+      ],
+      "max": [
+        -1.51,
+        1.04,
+        3.05
+      ]
+    },
+    {
+      "id": "console",
+      "min": [
+        -0.88,
+        0,
+        -0.86
+      ],
+      "max": [
+        0.88,
+        1.63,
+        0.12
+      ]
+    },
+    {
+      "id": "plant",
+      "min": [
+        -1.72,
+        0,
+        -0.31
+      ],
+      "max": [
+        -1.13,
+        1.42,
+        0.28
+      ]
+    },
+    {
+      "id": "lamp",
+      "min": [
+        0.91,
+        0,
+        -0.82
+      ],
+      "max": [
+        1.78,
+        1.36,
+        0.03
+      ]
+    },
+    {
+      "id": "table",
+      "min": [
+        -0.52,
+        0,
+        0.73
+      ],
+      "max": [
+        0.52,
+        0.61,
+        1.24
+      ]
+    },
+    {
+      "id": "seat_A01_base",
+      "min": [
+        -0.53,
+        0,
+        1.52
+      ],
+      "max": [
+        0.53,
+        0.67,
+        2.37
+      ]
+    },
+    {
+      "id": "seat_A01_back",
+      "min": [
+        -0.5,
+        0.54,
+        2.12
+      ],
+      "max": [
+        0.5,
+        1.0,
+        2.38
+      ]
+    }
+  ],
+  "design": {
+    "row_count": 1,
+    "seats_per_row": 1,
+    "row_pitch": 1.8,
+    "row_riser": 0.0,
+    "seat_pitch": 1.06,
+    "room_front": -0.95,
+    "room_back": 3.05,
+    "room_half_width": 1.84,
+    "ceiling_rear": 2.42,
+    "screen_bottom": 0.7450000000000001,
+    "seated_eye_height": 1.12,
+    "first_row_z": 1.95,
+    "seat_front": 0.43,
+    "seat_rear": 0.43,
+    "seat_back_top": 1.02,
+    "seat_line_from_eye": 0.0,
+    "reference": "Single-chair cassette room",
+    "tv_speakers": [
+      [
+        -0.603,
+        1.165,
+        0.01
+      ],
+      [
+        0.603,
+        1.165,
+        0.01
+      ]
+    ]
+  }
+}
