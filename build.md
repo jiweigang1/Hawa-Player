@@ -10,6 +10,32 @@
 
 ---
 
+## 零、一键脚本（推荐）
+
+仓库根目录提供了两个开箱即用的 PowerShell 7 脚本，已内置 D 盘工具链环境变量、Windows 原生 `tar.exe` 优先级、恢复资源注入、`uid_cache.bin` 重建、`room.scn` 完整替换、`ZIP_STORED` 防冷启动 EOF、16 KB 对齐、v2 签名与全部官方校验：
+
+```powershell
+# 1. 一键完整编译（自动读取 export_presets.cfg 版本号，输出 build\output\Thru3D-QUEST-<版本>-debug.apk）
+D:\DevCache\thru3d-toolchain\pwsh\7.4.6\pwsh.exe -ExecutionPolicy Bypass -File .\build.ps1
+
+# 2. 一键安装到已连接的 Quest 头显（自动检测设备、校验签名并 adb install -r，保留官方 com.thru3d.quest）
+D:\DevCache\thru3d-toolchain\pwsh\7.4.6\pwsh.exe -ExecutionPolicy Bypass -File .\publish.ps1
+```
+
+常用参数：
+- `build.ps1 -SkipUnitTests`：跳过 Gradle 单元测试。
+- `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行资源注入、签名与校验。
+- `publish.ps1 -Build`：先执行完整编译再安装。
+- `publish.ps1 -CleanInstall`：先卸载 `com.wapok.thru3d` 再安装（头显存储不足报 `INSTALL_FAILED_INSUFFICIENT_STORAGE` 时使用）。
+- `publish.ps1 -Launch`：安装完成后自动启动应用。
+- `publish.ps1 -Serial <设备序列号>`：连接多台设备时指定目标头显。
+
+依赖的仓库内工具脚本：
+- `tools/patch_player_apk.py`：硬链接镜像 UID 扫描目录（跳过源文件防止重新导入改变 UID）、注入孤立 `.import` / `.godot/imported/*`、替换完整 `room.scn`、以 `ZIP_STORED` 写入 `uid_cache.bin` 与 `room.scn`，并校验 `.import` UID 100% 覆盖。
+- `tools/Verify-PlayerApk.ps1`：执行签名、16 KB 对齐、Manifest、模型、词典、各功能包完整性与诊断文件排除校验。
+
+---
+
 ## 一、目录与工具链清单（D 盘）
 
 | 组件 | 版本 | 本机路径 |
