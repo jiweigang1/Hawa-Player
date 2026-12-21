@@ -3009,6 +3009,8 @@ func _on_pointer_button(action: String, hand: String) -> void:
 ## Menus shown at launch are placed before the headset reports a pose (the camera is still at
 ## the floor origin): once the head is first tracked, recenter and place everything again.
 var _head_placed := false
+const HEAD_PLACEMENT_TIMEOUT_SEC := 1.5
+var _head_wait_sec := 0.0
 
 func _head_tracked() -> bool:
 	var head := XRServer.get_tracker("head") as XRPositionalTracker
@@ -3016,6 +3018,13 @@ func _head_tracked() -> bool:
 		return false
 	var pose := head.get_pose("default")
 	return pose.has_tracking_data and pose.tracking_confidence != XRPose.XR_TRACKING_CONFIDENCE_NONE
+
+## Positional tracking can be disabled (3DoF) while the head pose still carries usable orientation.
+func _head_orientation_tracked() -> bool:
+	if display.preview or not _input_focused(): return false
+	if display.has_method("head_tracking_mode"):
+		return display.head_tracking_mode() != XrDisplay.HeadTrackingMode.NONE
+	return false
 
 func _on_system_recentered() -> void:
 	if doodle and doodle.active: doodle.suspend()
@@ -3142,11 +3151,20 @@ func _process_main(delta: float) -> void:
 		if photo and not photo.comic.blocked: photo.comic.stop(); photo.comic.blocked = true
 		adjustment_grid.hide()
 		puzzle_game.tick(delta); stick_controls.suspend(); display.set_video_layer(false); return
-	if not _head_placed and _head_tracked():
-		_head_placed = true
-		XrFloor.detect(xr_camera.global_position.y - xr_origin.global_position.y)
-		if XrFloor.floorless: Log.record("xr_floorless", {"head_height": snappedf(xr_camera.global_position.y - xr_origin.global_position.y, 0.01)})
-		if not view_follow.enabled: _recenter(false)
+	if not _head_placed:
+		if _head_tracked():
+			_head_placed = true
+			XrFloor.detect(xr_camera.global_position.y - xr_origin.global_position.y)
+			if XrFloor.floorless: Log.record("xr_floorless", {"head_height": snappedf(xr_camera.global_position.y - xr_origin.global_position.y, 0.01)})
+			if not view_follow.enabled: _recenter(false)
+		elif _input_focused():
+			_head_wait_sec += delta
+			if _head_wait_sec >= HEAD_PLACEMENT_TIMEOUT_SEC:
+				_head_placed = true
+				DiagnosticLog.record("xr_head_placement_fallback", {"reason": "no_position_tracking"})
+				if not view_follow.enabled: _recenter(false)
+		else:
+			_head_wait_sec = 0.0
 	if video and (_viewer().local_uri != _screen_uri or (photo_active and photo.placement_pending)):
 		_screen_uri = _viewer().local_uri
 		if not _screen_uri.is_empty():
@@ -4482,7 +4500,7 @@ func _input_feedback_visible() -> bool:
 
 func _update_controller_feedback(delta: float) -> void:
 	if not controller_feedback: return
-	var focused := _input_focused() and (_head_tracked() or display.preview)
+	var focused := _input_focused() and (_head_tracked() or _head_orientation_tracked() or display.preview)
 	var menu := _active_menu()
 	var feedback_visible := _input_feedback_visible()
 	var joint_mode: bool = model_viewer != null and model_viewer.active and model_viewer.joints.editing
@@ -6303,7 +6321,7 @@ func _head_pose() -> Variant:
 	var camera: Camera3D = xr_camera
 	if not is_instance_valid(camera) and (video or photo): camera = _viewer().view_camera
 	if not is_instance_valid(camera) or not camera.is_inside_tree(): return null
-	if not display.preview and not _head_tracked(): return null
+	if not display.preview and not _head_tracked() and not _head_orientation_tracked(): return null
 	var pose := camera.global_transform
 	if not pose.is_finite(): return null
 	return Transform3D(pose.basis.orthonormalized(), pose.origin)

@@ -5,6 +5,10 @@ const PlatformMethods := preload("res://scripts/platform_methods.gd")
 
 signal status_changed
 
+enum HeadTrackingMode { NONE, ROTATION_ONLY, FULL_6DOF }
+## Smaller reference spaces tried when the runtime refuses STAGE with positional tracking disabled.
+const REFERENCE_SPACE_FALLBACK := [2, 3, 1, 0] # STAGE -> LOCAL_FLOOR -> LOCAL -> VIEW
+
 var xr: XRInterface
 var viewport: Viewport
 var environment: Environment
@@ -115,7 +119,7 @@ func configure(target_viewport: Viewport, target_environment: Environment, inter
 		return true
 	if xr != null and "render_target_size_multiplier" in xr:
 		xr.render_target_size_multiplier = render_scale
-	if xr == null or (not xr.is_initialized() and not xr.initialize()):
+	if xr == null or not _initialize_xr(xr):
 		error_code = "XR_INITIALIZATION_FAILED"
 		session_state = "failed"
 		DiagnosticLog.record("xr_initialization_failed")
@@ -136,6 +140,35 @@ func configure(target_viewport: Viewport, target_environment: Environment, inter
 	DiagnosticLog.record("xr_initialized", capabilities())
 	status_changed.emit()
 	return true
+
+func _initialize_xr(interface: XRInterface) -> bool:
+	if interface.is_initialized() or interface.initialize(): return true
+	if not (interface is OpenXRInterface): return false
+	var initial := int(ProjectSettings.get_setting("xr/openxr/reference_space", 2))
+	for space in _reference_space_candidates(initial):
+		ProjectSettings.set_setting("xr/openxr/reference_space", space)
+		if interface.is_initialized(): interface.uninitialize()
+		if interface.initialize():
+			DiagnosticLog.record("xr_reference_space_fallback", {"from": initial, "to": space})
+			return true
+	ProjectSettings.set_setting("xr/openxr/reference_space", initial)
+	return false
+
+static func _reference_space_candidates(initial: int) -> Array[int]:
+	var start := REFERENCE_SPACE_FALLBACK.find(initial)
+	return REFERENCE_SPACE_FALLBACK.slice(start + 1) if start >= 0 else [1, 0]
+
+## Godot 4.7.2's OpenXRInterface.tracking_state is unassigned upstream; derive it from the head pose.
+func head_tracking_mode() -> int:
+	if preview: return HeadTrackingMode.FULL_6DOF
+	if not (xr is OpenXRInterface) or not xr.is_initialized(): return HeadTrackingMode.NONE
+	var head := XRServer.get_tracker("head") as XRPositionalTracker
+	if head == null: return HeadTrackingMode.NONE
+	var pose := head.get_pose("default")
+	if pose == null or not pose.transform.is_finite(): return HeadTrackingMode.NONE
+	if pose.has_tracking_data and pose.tracking_confidence != XRPose.XR_TRACKING_CONFIDENCE_NONE:
+		return HeadTrackingMode.FULL_6DOF
+	return HeadTrackingMode.ROTATION_ONLY if session_state in ["session_synchronized", "session_visible", "session_focussed"] else HeadTrackingMode.NONE
 
 ## A package without the Quest device declarations on a Meta runtime ("Oculus Generic", 72 Hz only,
 ## no passthrough). The runtime withholds what the Quest package would get.

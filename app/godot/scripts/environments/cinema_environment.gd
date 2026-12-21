@@ -58,6 +58,8 @@ var _presented := true
 var _has_original_rig := false
 var _original_rig := Transform3D.IDENTITY
 var _position_applied := false
+const SEAT_TRACKING_TIMEOUT_SEC := 1.5
+var _seat_wait_sec := 0.0
 var _capture: Dictionary = {}
 var _capture_hand := ""
 var _pointer_visuals: Dictionary = {}
@@ -923,7 +925,7 @@ func _restore_original_rig() -> void:
 	var previous := _rig.global_transform if is_instance_valid(_rig) else Transform3D.IDENTITY
 	var moved := _has_original_rig and is_instance_valid(_rig)
 	if moved: _rig.global_transform = _original_rig
-	_has_original_rig = false; _position_applied = false
+	_has_original_rig = false; _position_applied = false; _seat_wait_sec = 0.0
 	if moved and not previous.is_equal_approx(_rig.global_transform):
 		view_relocated.emit(previous, _rig.global_transform)
 
@@ -945,8 +947,14 @@ func _update_active() -> void:
 		# Before the headset reports a pose the camera sits at the rig origin; seating
 		# it then lifts the viewer by their whole real head height once tracking starts.
 		if not _head_tracked():
-			set_process(true)
-			return
+			# With positional tracking disabled (3DoF), seat at the saved view after a grace period;
+			# _watch_tracking() reseats automatically if 6DoF tracking later reports a jump.
+			_seat_wait_sec += get_process_delta_time()
+			if _seat_wait_sec < SEAT_TRACKING_TIMEOUT_SEC:
+				set_process(true)
+				return
+			DiagnosticLog.record("cinema_seat_tracking_fallback", {"scene": name})
+		_seat_wait_sec = 0.0
 		var previous := _rig.global_transform
 		if _seated(): _align_seat(_movement.eye_position, _movement.yaw)
 		else: _align_head(_movement.eye_position, _movement.yaw)
