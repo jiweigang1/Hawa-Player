@@ -68,14 +68,12 @@ func _check_room(id: String) -> void:
 	_check_grilles(id, sources)
 
 func _check_grilles(id: String, sources: Dictionary) -> void:
-	# As in test_cinema_geometry, read the actual GLB without editor import.
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	var error := doc.append_from_file(Halls.path(id, "cinema.glb"), state)
-	check(error == OK, id + " GLB readable")
-	if error != OK: return
-	var scene := doc.generate_scene(state)
-	check(scene != null, id + " GLB scene")
+	# Read the bundled native PackedScene.
+	var packed := ResourceLoader.load(Halls.path(id, "cinema.scn"), "PackedScene") as PackedScene
+	check(packed != null, id + " cinema scene readable")
+	if packed == null: return
+	var scene := packed.instantiate()
+	check(scene != null, id + " cinema scene")
 	if scene == null: return
 	var hall := scene.find_child("Hall", true, false) as MeshInstance3D
 	check(hall != null and hall.mesh != null, id + " hall mesh")

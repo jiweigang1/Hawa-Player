@@ -34,7 +34,7 @@ func configure(kind: String, aspect: float, stand: String) -> void:
 		var material := ShaderMaterial.new()
 		material.shader = WOOD_FINISH if kind == "wood" else FINISH
 		if kind == "wood":
-			material.set_shader_parameter("veneer", load("res://environments/grand_cinema/cinema_wood_walnut.jpg"))
+			material.set_shader_parameter("veneer", load("res://environments/grand_cinema/cinema_wood_walnut.res"))
 			material.set_shader_parameter("markings", load("res://assets/screen_styles/walnut_tuner.png"))
 		_body.material_override = material
 	_kind = kind

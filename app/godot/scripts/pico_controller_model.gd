@@ -18,7 +18,7 @@ static func model_for_profile(profile: String) -> String:
 
 func setup(id: String, left: bool) -> bool:
 	if not id in PROFILES.values() or asset != null: return false
-	var scene := load("res://models/controllers/pico/%s-%s.glb" % [id, "left" if left else "right"]) as PackedScene
+	var scene := load("res://models/controllers/pico/%s-%s.scn" % [id, "left" if left else "right"]) as PackedScene
 	if scene == null: return false
 	asset = scene.instantiate() as Node3D
 	if asset == null: return false

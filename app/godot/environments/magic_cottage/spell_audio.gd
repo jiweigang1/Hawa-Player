@@ -14,7 +14,7 @@ var duck_db := 0.
 
 func _ready() -> void:
 	for key in SCENES+CASTS+EXTRAS:
-		clips[key] = load("res://environments/magic_cottage/sounds/%s.wav"%key)
+		clips[key] = load("res://environments/magic_cottage/sounds/%s.res"%key)
 	tokens.resize(VOICES)
 	levels.resize(VOICES)
 	priorities.resize(VOICES)

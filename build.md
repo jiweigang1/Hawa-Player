@@ -24,14 +24,15 @@ D:\DevCache\thru3d-toolchain\pwsh\7.4.6\pwsh.exe -ExecutionPolicy Bypass -File .
 
 常用参数：
 - `build.ps1 -SkipUnitTests`：跳过 Gradle 单元测试。
-- `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行资源注入、签名与校验。
+- `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行完整校验。
 - `publish.ps1 -Build`：先执行完整编译再安装。
 - `publish.ps1 -CleanInstall`：先卸载 `com.wapok.thru3d` 再安装（头显存储不足报 `INSTALL_FAILED_INSUFFICIENT_STORAGE` 时使用）。
 - `publish.ps1 -Launch`：安装完成后自动启动应用。
 - `publish.ps1 -Serial <设备序列号>`：连接多台设备时指定目标头显。
 
 依赖的仓库内工具脚本：
-- `tools/patch_player_apk.py`：硬链接镜像 UID 扫描目录（跳过源文件防止重新导入改变 UID）、注入孤立 `.import` / `.godot/imported/*`、替换完整 `room.scn`、以 `ZIP_STORED` 写入 `uid_cache.bin` 与 `room.scn`，并校验 `.import` UID 100% 覆盖。
+- `tools/Prepare-RecoveredAssets.ps1`：按 `tools/recovery/recovered-assets.manifest.json` 校验本地私有模型、原生库与转换后的 Godot `.res`/`.scn` 资源（路径 + 大小 + SHA-256 + UID）。
+- `tools/recovery/`：一次性资源提取、原生化转换与引用迁移脚本（日常构建无需运行，也无需官方 APK）。
 - `tools/Verify-PlayerApk.ps1`：执行签名、16 KB 对齐、Manifest、模型、词典、各功能包完整性与诊断文件排除校验。
 
 ---
@@ -75,7 +76,7 @@ export/android/android_sdk_path = "D:/DevCache/thru3d-toolchain/android-sdk"
 1. **MPV / FFmpeg 原生库**（8 个 `.so`）：备份于 `build/device-apk/mpv-libs/`，部署到 `android/player-plugin/src/main/jniLibs/arm64-v8a/`。
 2. **AI 模型**：MOSS-TTS（旁白/声音克隆）、Silero VAD、Moonshine en/ja（听写）、ZipDepth / DA360 / DepthAnythingV2（深度 MNN）、RVM（抠图）、PP-OCRv6（日漫/文本保护）、U²-Net（拍照扫描），放置于 `models/` 与 `android/player-plugin/src/main/assets/`。
 3. **拍照扫描运行时**：执行 `python research/object_scan/android/prepare_runtime.py`，生成 `build/object-scan/production/`（`libopencv_java4.so`、`libquest_photo_scan.so`、`fit.cl`、`u2netp.onnx`）。
-4. **Godot 3D 资源**：从 `Thru3D-QUEST-0.20.5-official.apk` 恢复缺失的 `.res` / `.import` / `experience.dat` / `gifts.scn` 等到 `app/godot/`（脚本：`D:\DevCache\thru3d-toolchain\tmp\restore_godot_assets.py`）。
+4. **Godot 3D 资源**：已从官方包恢复的纹理、音频与模型已转换为 Godot 原生 `.res` / `.scn` 直接放入 `app/godot/` 对应目录（保留原 UID），不再依赖孤立 `.import`。日常构建前由 `tools/Prepare-RecoveredAssets.ps1` 按 `tools/recovery/recovered-assets.manifest.json` 校验哈希，**无需官方 APK**。
 5. **WebVideo**：恢复 `build/web-video/yt-dlp.zip`（SHA-256：`e5e36eda175ae4e0f747d2609c0eba4b99bf775e83b994adc07d538e88c6827d`）。
 
 ---
@@ -95,7 +96,7 @@ export HTTP_PROXY="http://127.0.0.1:2081"
 "D:/DevCache/thru3d-toolchain/pwsh/7.4.6/pwsh.exe" -NoProfile -ExecutionPolicy Bypass -File   "D:/Javaworks/Hawa-Player/tools/Build-Player.ps1"   -ToolRoot "D:\DevCache\thru3d-toolchain"   -UsePreparedModelAssets   -XrVendor Quest   -BuildType Debug
 ```
 
-> **注意**：由于公开仓库缺少 `.glb` / `.png` / `.ogg` 源文件，Godot 导出阶段会在 `Assert-CinemaPackaged.ps1` 处报 `grille.png.import` 缺失（并可能生成残缺的 `christmas_cabin/room.scn`）。此时需执行**第四节第 6 步**的 APK 二进制补齐与重签名，再执行第 7 步校验。
+> **说明**：恢复的 Godot 资源已全部原生化为 `.res` / `.scn` 纳入 `app/godot/`（保留原 UID），且 `Build-Player.ps1` 已幂等注入 `noCompress`（`bin`/`scn`/`res`/`ctex`）。Godot 导出、Gradle 打包、16 KB 对齐与 v2 签名一次完成，不再需要对 APK 做事后注入或二次签名。
 
 ---
 
@@ -149,7 +150,7 @@ cd /d/Javaworks/Hawa-Player/app/godot
 "$GODOT_EXE" --headless --xr-mode off --path . --export-debug "Quest" "D:/Javaworks/Hawa-Player/build/output/Thru3D-QUEST-0.20.6-debug.apk"
 ```
 
-### 5. 补齐被 Godot 跳过的孤立二进制资源（关键！）
+### 5. 校验私有资源与运行无头冒烟测试
 由于源文件 `.glb`/`.png`/`.ogg` 不在仓库中，Godot 导出会跳过孤立 `.import` / `.godot/imported/*`，且可能剥离 `christmas_cabin/room.scn` 的网格引用。用 Python 从 `Thru3D-QUEST-0.20.5-official.apk` 补齐：
 
 ```bash
@@ -160,7 +161,7 @@ python "D:/DevCache/thru3d-toolchain/tmp/patch_apk_imports.py"   # 注入 566 �
 - **`assets/.godot/uid_cache.bin`**：在解包目录运行 `Godot --headless --editor --quit-after 90` 扫描全部 419 个 `.import` 重新生成，确保 `ResourceUID.has_id()` 100% 覆盖。
 - **关键启动文件不压缩存储**：写回 APK 时，`uid_cache.bin` 与 `room.scn` 必须使用 `zipfile.ZIP_STORED`（不压缩，脚本：`apply_final_fix.py`）。这样 Android 通过 `mmap` 直接映射读取，避免安装后首次启动高 I/O 压力下 zlib 流式解压短读导致 `Premature end of file (EOF)` 或 UID 缓存提前中断。
 
-### 6. 16 KB 页对齐与 Debug 签名
+### 6. 打包、16 KB 页对齐与 Debug 签名（由 Godot 导出与 Gradle 自动完成，无需手动补丁）
 ```powershell
 $bt = "D:\DevCache\thru3d-toolchain\android-sdk\build-tools\36.1.0"
 $ks = "D:\Javaworks\Hawa-Player\keystore\signing\thru3d-debug.keystore"
@@ -192,8 +193,9 @@ GODOT_EXE="D:\Software\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"   "D:/
 | `openlist-request-context.patch` 报 `No valid patches` | 空补丁文件会被 `git apply` 拒绝，`Prepare-OpenList.ps1` 已增加 `.Length -gt 0` 判断。 |
 | Godot 导出报 `ANDROID_HOME` 冲突或 JDK 版本错误 | 修改 `editor_settings-4.7.tres` 中的 `java_sdk_path` 与 `android_sdk_path` 指向 D 盘工具链。 |
 | Godot 编辑器报 OpenXR `profile_def` 空指针 | 命令行启动加 `--xr-mode off`。 |
-| 影院/圣诞场景提示 `.import` 缺失 | Godot 跳过了无源文件的孤立 `.import`，执行第四节第 5 步补齐二进制资源。 |
-| **圣诞小屋进入黑屏**（`cabin.gd:47 get_surface_count` 空指针） | Godot 导出时剥离了 `room.scn` 的 `.res` 网格引用，或 `uid_cache.bin` 缺少 `.import` UID。用旧包完整 `room.scn` + 重新生成的 `uid_cache.bin` 替换。 |
+| `Recovered asset verification failed` | 本地私有资源缺失或被改动，对照 `tools/recovery/recovered-assets.manifest.json` 从私有备份恢复。 |
+| `No loader found for resource: ...ctex` | 独立 `.ctex` 无法按 `Texture2D` 类型解析，必须使用 `tools/recovery/Convert-RecoveredGodotAssets.py` 生成的 `.res`。 |
+| 原生场景提示找不到旧 `.png`/`.jpg` | 确认 `project.godot` 中 `RecoveredAssetRedirect` 自动加载存在，且 `app/godot/data/recovered_asset_map.json` 已生成。 |
 | `SphericalVideoMetadataTest` NullPointerException | 公开仓库缺少 `src/test/resources/spherical/` 测试视频头，用 `gen_spherical_fixtures.py` 生成最小合法 MP4/WebM 头。 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 头显剩余空间不足以暂存覆盖安装包，先 `adb uninstall com.wapok.thru3d` 再安装（不影响官方版）。 |
 | 头显 `adb logcat` 抓不到 Godot 日志 | Quest 默认缓冲区被 `OVRInput` 刷满。执行 `adb logcat -G 16M`，再按进程过滤：`adb logcat -d --pid=$(adb shell pidof com.wapok.thru3d) -s godot:E`。 |

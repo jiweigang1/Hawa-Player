@@ -148,7 +148,7 @@ static func manifest(hall := "grand_cinema") -> Dictionary:
 		colliders.append(bounds)
 	var default_seat: Dictionary = seats[(default_row - 1) * column_count + default_column - 1]
 	return {"schema_version": 1, "id": hall, "name": title, "units": "metres",
-		"source_version": SOURCE_VERSION, "model": "cinema.glb",
+		"source_version": SOURCE_VERSION, "model": "cinema.scn",
 		"screen": {"position": [0.0, screen_bottom + screen_height * 0.5, SCREEN_Z],
 			"width": screen_width, "height": screen_height, "aspect_ratio": aspect, "yaw": 0.0},
 		"room": {"width": room_half_width * 2.0, "depth": room_depth, "height": room_height},

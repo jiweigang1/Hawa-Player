@@ -15,6 +15,29 @@ func load_environment(model_path: String, manifest_path: String) -> Dictionary:
 	var manifest: Variant = JSON.parse_string(json_file.get_as_text())
 	var manifest_error := _validate_manifest(manifest)
 	if not manifest_error.is_empty(): return {"error": manifest_error}
+	if model_path.ends_with(".scn"):
+		var packed := ResourceLoader.load(model_path, "PackedScene") as PackedScene
+		if packed == null: return {"error": "Model could not be loaded"}
+		var scn_scene := packed.instantiate() as Node3D
+		if scn_scene == null: return {"error": "Model contains no 3D scene"}
+		var scn_nodes := [scn_scene]
+		var scn_meshes := 0
+		var scn_triangles := 0
+		while not scn_nodes.is_empty():
+			var node: Node = scn_nodes.pop_back()
+			if node is MeshInstance3D and node.mesh:
+				scn_meshes += 1
+				for surface in node.mesh.get_surface_count():
+					var arr: Array = node.mesh.surface_get_arrays(surface)
+					scn_triangles += (arr[Mesh.ARRAY_INDEX].size() if arr[Mesh.ARRAY_INDEX] != null else arr[Mesh.ARRAY_VERTEX].size()) / 3
+			for child in node.get_children(): scn_nodes.append(child)
+		apply_seat_detail(scn_scene)
+		apply_baked_surfaces(scn_scene, load(LIGHT_PATH) as Texture2D, load(LIGHT_OFF_PATH) as Texture2D,
+			load(SCREEN_LIGHT_PATH) as Texture2D if ResourceLoader.exists(SCREEN_LIGHT_PATH) else null)
+		apply_seat_lighting(scn_scene)
+		return {"root": scn_scene, "manifest": manifest, "stats": {
+			"bytes": 0, "meshes": scn_meshes, "triangles": scn_triangles,
+			"seats": manifest.seats.size(), "runtime_glb": false}}
 	var input := FileAccess.open(model_path, FileAccess.READ)
 	if not input or input.get_length() < 20 or input.get_length() > MAX_BYTES:
 		return {"error": "Model unavailable or too large"}
@@ -64,10 +87,10 @@ func load_environment(model_path: String, manifest_path: String) -> Dictionary:
 ## Architecture surfaces carry a tiling scan; the light bake ships beside the GLB
 ## and is multiplied in by an unlit shader (UV = scan, UV2 = light).
 const SURFACE_SHADER := preload("res://shaders/cinema_baked_surface.gdshader")
-const LIGHT_PATH := "res://environments/grand_cinema/cinema_light.jpg"
-const LIGHT_OFF_PATH := "res://environments/grand_cinema/cinema_light_off.jpg"
+const LIGHT_PATH := "res://environments/grand_cinema/cinema_light.res"
+const LIGHT_OFF_PATH := "res://environments/grand_cinema/cinema_light_off.res"
 ## Screen light per strip (R/G/B = left/centre/right), scaled by film colour at runtime.
-const SCREEN_LIGHT_PATH := "res://environments/grand_cinema/cinema_screen_light.jpg"
+const SCREEN_LIGHT_PATH := "res://environments/grand_cinema/cinema_screen_light.res"
 const SEAT_SHADER := preload("res://shaders/cinema_baked_seat.gdshader")
 const VHS_PROP_SHADER := preload("res://shaders/cinema_vhs_props.gdshader")
 const VHS_COUNTER_SHADER := preload("res://shaders/cinema_vhs_counter.gdshader")

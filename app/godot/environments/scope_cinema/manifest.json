@@ -4,7 +4,7 @@
 	"name": "Scope Cinema",
 	"units": "metres",
 	"source_version": 10,
-	"model": "cinema.glb",
+	"model": "cinema.scn",
 	"screen": {
 		"position": [
 			0.0,

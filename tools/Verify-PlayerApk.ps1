@@ -82,8 +82,16 @@ Step 'Photo-scan runtime verify' { & $py (Join-Path $workspace 'research/object_
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($apkPath)
 try {
-    $forbidden = @($zip.Entries | Where-Object { $_.FullName -match '^assets/media/' -or $_.FullName -match '^assets/rvm/reference/' -or $_.FullName -match 'c04_' -or $_.FullName -match '^assets/rvm/.*\.(bin|param)$' -or $_.FullName -match 'ncnn_reference_report\.json$' })
+    $forbidden = @($zip.Entries | Where-Object { $_.FullName -match '^assets/media/' -or $_.FullName -match '^assets/rvm/reference/' -or $_.FullName -match 'c04_' -or $_.FullName -match '^assets/rvm/.*\.(bin|param)\z' -or $_.FullName -match 'ncnn_reference_report\.json\z' })
     if ($forbidden.Count -gt 0) { throw "Forbidden diagnostic entries found: $($forbidden.FullName -join ', ')" }
+    $uidEntry = $zip.GetEntry('assets/.godot/uid_cache.bin')
+    if (-not $uidEntry -or $uidEntry.Length -le 0) { throw 'Packaged uid_cache.bin is missing or empty' }
+    if ($uidEntry.CompressedLength -ne $uidEntry.Length) { throw 'Packaged uid_cache.bin must be ZIP_STORED' }
+    $roomEntry = @($zip.Entries | Where-Object { $_.FullName -match '^assets/\.godot/exported/.+-room\.scn\z' }) | Select-Object -First 1
+    if (-not $roomEntry -or $roomEntry.Length -lt 1024) { throw 'Packaged christmas_cabin/room.scn is missing or stripped of meshes' }
+    if ($roomEntry.CompressedLength -ne $roomEntry.Length) { throw 'Packaged christmas_cabin/room.scn must be ZIP_STORED' }
+    $compressedNative = @($zip.Entries | Where-Object { $_.FullName -like 'assets/*' -and $_.FullName -match '\.(bin|scn|res|ctex)\z' -and $_.CompressedLength -ne $_.Length })
+    if ($compressedNative.Count -gt 0) { throw "Native binary assets must be ZIP_STORED: $($compressedNative[0].FullName)" }
 } finally { $zip.Dispose() }
-Write-Output '==> Diagnostic exclusion guard OK'
+Write-Output '==> Diagnostic exclusion and binary streaming guard OK'
 Write-Output 'ALL_POST_EXPORT_CHECKS_PASSED'

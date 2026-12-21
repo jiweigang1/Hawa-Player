@@ -43,7 +43,7 @@ const LOW_SHADERS := {
 const DAY_HOURS := 9.0
 const NIGHT_HOURS := 21.0
 const DRAG_HIT_DEGREES := 6.0
-const SURF_PATH := "res://environments/private_beach/surf.wav"
+const SURF_PATH := "res://environments/private_beach/surf.res"
 ## Keep the original surf level at the same 60% default as the attic rooms.
 const DEFAULT_SURF_VOLUME := 60.0
 const SURF_VOLUME_DB := -24.0
@@ -954,7 +954,7 @@ func _install(loaded: Resource) -> void:
 		return material,navigation.ground)
 	crabs=Crabs.build(_content,navigation.ground) if original_for_comparison else {"nodes":[]}
 	Handheld.Refreshments.add_skewers(handheld,Vector3(GRILL_SPOT.x,navigation.ground(GRILL_SPOT.x,GRILL_SPOT.y)+.955,GRILL_SPOT.y))
-	handheld.sounds={"fizz":_optional_stream("sparkler-fizz.wav"),"pops":["candle-pop-0.wav","candle-pop-1.wav","candle-pop-2.wav","candle-pop-3.wav"].map(_optional_stream),
+	handheld.sounds={"fizz":_optional_stream("sparkler-fizz.res"),"pops":["candle-pop-0.res","candle-pop-1.res","candle-pop-2.res","candle-pop-3.res"].map(_optional_stream),
 		"fireworks":bundle.firework_streams}
 	for material in _surfaces: material.set_shader_parameter("fire_position",night_props.fire)
 	shore_props=ShoreProps.build(_content,navigation.ground,float(bundle.config.shore.sea_level),func(color: Vector3,roughness: float,wooden: bool) -> ShaderMaterial:
@@ -994,7 +994,7 @@ func _install(loaded: Resource) -> void:
 	fireworks.configure(func(x: float,_z: float) -> float: return float(bundle.study.firework_launch_heights[0 if x<0 else 1]))
 	fireworks.configure_audio_streams(null,bundle.firework_streams)
 	celestial_eggs=CelestialEggs.new(); celestial_eggs.name="CelestialEasterEggs"; _content.add_child(celestial_eggs)
-	celestial_eggs.configure(float(bundle.config.shore.sea_level),_optional_stream("sea-monster-roar.wav"))
+	celestial_eggs.configure(float(bundle.config.shore.sea_level),_optional_stream("sea-monster-roar.res"))
 	celestial_eggs.set_view_context(screen_layout,bundle.config.shore.points)
 	_drag.hit_degrees=DRAG_HIT_DEGREES
 	_halo=MeshInstance3D.new(); _halo.name="CelestialHalo"; _halo.visible=false

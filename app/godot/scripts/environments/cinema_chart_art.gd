@@ -77,7 +77,7 @@ func chairs(menu, parent: Node3D, centres: PackedVector2Array, colors: PackedCol
 ## Only the tiny cover of a visible room is requested, never the full scene.
 func cover(menu, parent: Node3D, id: String, size: Vector2) -> void:
 	if not _covers.has(id):
-		var path := "res://backgrounds/previews/halls/" + id + ".jpg"
+		var path := "res://backgrounds/previews/halls/" + id + ".res"
 		if not ResourceLoader.exists(path): return
 		_covers[id] = load(path)
 	var photo: Texture2D = _covers[id]

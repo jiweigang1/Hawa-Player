@@ -96,7 +96,7 @@ func demo_pictures() -> Array:
 	zip.close()
 	return [load("res://backgrounds/previews/belfast.jpg"), ImageTexture.create_from_image(ceramic),
 		ImageTexture.create_from_image(plants),null,load("res://backgrounds/previews/magic_cottage.jpg"),null,
-		load("res://environments/magic_cottage/skins/starship/preview.jpg"),load("res://environments/magic_cottage/skins/snow_cabin/preview.jpg")]
+		load("res://environments/magic_cottage/skins/starship/preview.res"),load("res://environments/magic_cottage/skins/snow_cabin/preview.res")]
 
 func start() -> void:
 	I18n.use("zh")

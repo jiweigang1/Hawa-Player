@@ -76,7 +76,7 @@ func label(value: String,x: float,y: float,size: float,color: Color,max_width :=
 
 func icon(id: int, x: float, y: float) -> void:
 	var item := Sprite3D.new()
-	item.texture = load("res://environments/magic_cottage/ingredients.png")
+	item.texture = load("res://environments/magic_cottage/ingredients.res")
 	item.hframes = 6
 	item.frame = id
 	item.pixel_size = .00040

@@ -17,39 +17,36 @@ try {
         try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     }
     function Assert-CinemaResource([string]$Relative) {
-        # All four scenes and bakes share the same basenames. Ensure a mapping
-        # cannot silently point at another room or an earlier bake.
-        $mapping = Read-EntryText ($Relative + '.import')
-        $pattern = if ($Relative.EndsWith('.glb')) { '(?m)^path="res://([^"]+\.scn)"' }
-            elseif ($Relative.StartsWith('backgrounds/previews/')) { '(?m)^path="res://([^"]+\.ctex)"' }
-            else { '(?m)^path(?:\.(?:etc2|astc))?="res://([^"]+\.(?:etc2|astc)\.ctex)"' }
-        $match = [regex]::Match($mapping, $pattern)
-        if (-not $match.Success) { throw "Cinema resource has no packaged scene/mobile texture mapping: $Relative" }
-        $source = [IO.File]::ReadAllText((Join-Path $project ($Relative + '.import')))
-        $expected = [regex]::Match($source, $pattern)
-        $path = $match.Groups[1].Value
-        if (-not $expected.Success -or $path -cne $expected.Groups[1].Value) { throw "Cinema resource mapping differs: $Relative" }
+        # Native .scn/.res resources are packaged at their res:// path; source-backed
+        # imports (such as cinema.jpg / grille.png) still resolve through .import.
+        $path = $Relative
+        if ($zip.GetEntry($prefix + $Relative + '.import')) {
+            $mapping = Read-EntryText ($Relative + '.import')
+            $match = [regex]::Match($mapping, '(?m)^path(?:.(?:etc2|astc))?="res://([^"]+)"')
+            if (-not $match.Success) { throw "Cinema import has no packaged mapping: $Relative" }
+            $path = $match.Groups[1].Value
+        }
         $entry = Require-Entry $path
         $stream = $entry.Open()
         $sha = [Security.Cryptography.SHA256]::Create()
         try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
         finally { $stream.Dispose(); $sha.Dispose() }
         if ($digest -ne (Get-FileHash -LiteralPath (Join-Path $project $path) -Algorithm SHA256).Hash) {
-            throw "Packaged cinema resource differs from import: $Relative"
+            throw "Packaged cinema resource differs from project resource: $Relative"
         }
     }
-    $base = @('cinema.glb','cinema_light.jpg','cinema_light_off.jpg','cinema_screen_light.jpg')
+    $base = @('cinema.scn','cinema_light.res','cinema_light_off.res','cinema_screen_light.res')
     # Scope and studio reuse five scans and share a separate grille. Each auditorium
     # retains its own seating texture. The VHS sofa is part of the room mesh.
-    $scans = @('cinema_carpet_color.jpg','cinema_wall_color.jpg','cinema_wood_color.jpg',
-        'cinema_metal_brushed.jpg','cinema_cloud_felt.jpg','cinema_velvet_black.jpg')
-    $lounge = @('cinema_metal_brushed.jpg','cinema_wall_fabric.jpg','cinema_wood_walnut.jpg',
-        'cinema_vhs_linen.jpg','cinema_vhs_palette.jpg','drama.png','sci_fi.png')
+    $scans = @('cinema_carpet_color.res','cinema_wall_color.res','cinema_wood_color.res',
+        'cinema_metal_brushed.res','cinema_cloud_felt.res','cinema_velvet_black.res')
+    $lounge = @('cinema_metal_brushed.res','cinema_wall_fabric.res','cinema_wood_walnut.res',
+        'cinema_vhs_linen.res','cinema_vhs_palette.res','drama.res','sci_fi.res')
     Assert-CinemaResource 'backgrounds/previews/cinema.jpg'
-    Assert-CinemaResource 'environments/cinema_materials/grille.png'
+    Assert-CinemaResource 'environments/cinema_materials/grille.res'
     foreach ($room in @('grand_cinema','scope_cinema','studio_cinema','vhs_cinema')) {
         $directory = "environments/$room/"
-        Assert-CinemaResource "backgrounds/previews/halls/$room.jpg"
+        Assert-CinemaResource "backgrounds/previews/halls/$room.res"
         $manifest = $directory + 'manifest.json'
         if ((Read-EntryText $manifest) -cne [IO.File]::ReadAllText((Join-Path $project $manifest))) {
             throw "Packaged cinema navigation differs from source: $room"
@@ -57,7 +54,7 @@ try {
         $resources = $base
         if ($room -eq 'grand_cinema') { $resources += $scans }
         if ($room -eq 'vhs_cinema') { $resources += $lounge }
-        else { $resources += 'cinema_seat_albedo.jpg' }
+        else { $resources += 'cinema_seat_albedo.res' }
         foreach ($name in $resources) { Assert-CinemaResource ($directory + $name) }
     }
     foreach ($shader in @('cinema_baked_surface.gdshader','cinema_baked_seat.gdshader','cinema_vertex_light.gdshaderinc',

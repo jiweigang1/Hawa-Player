@@ -30,7 +30,7 @@ static func entries(kind: String) -> Array:
 
 static func builtin(id: String, kind: String) -> Dictionary:
 	for row in entries(kind):
-		if row.id == id: return {"id": id, "label": row.label, "path": "res://assets/audio/%s.ogg" % id, "kind": kind}
+		if row.id == id: return {"id": id, "label": row.label, "path": "res://assets/audio/%s.res" % id, "kind": kind}
 	return {}
 
 static func load_audio(path: String) -> AudioStream:

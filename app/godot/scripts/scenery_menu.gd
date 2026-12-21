@@ -863,7 +863,8 @@ func _card(item: Dictionary,index: int,point: Vector2,size: Vector2 = CARD_SIZE)
 		var inset:=_quad(size-Vector2.ONE*.005,Vector3(0,0,.003),TILE,11)
 		inset.material_override.set_shader_parameter("corner_radius",.012); node.add_child(inset)
 	# The beach's image lives with its resources, so builds without the scene do not carry it.
-	var preview_path: String="res://environments/"+id+"/preview.jpg" if id in ["private_beach","christmas_cabin"] else "res://backgrounds/previews/"+id+".jpg"
+	var preview_base: String = "res://environments/" + id + "/preview" if id in ["private_beach","christmas_cabin"] else "res://backgrounds/previews/" + id
+	var preview_path: String = preview_base + ".res" if ResourceLoader.exists(preview_base + ".res") else preview_base + ".jpg"
 	var texture: Texture2D = load(preview_path) if item.get("builtin",false) and id in PREVIEWS else library.texture(id)
 	if scene: texture = scene_import.thumbnail(id) if item.get("thumb",false) and is_instance_valid(scene_import) else null
 	if texture:
@@ -1098,7 +1099,7 @@ func _draw_adjust() -> void:
 			var styles: Array=[{"value":"","label":"Wizard's Attic","picture":load("res://backgrounds/previews/magic_cottage.jpg")}]
 			for id in AtticSkins.SKINS:
 				var titles: Dictionary=AtticSkins.SKINS[id].titles
-				styles.append({"value":id,"label":titles.get(I18n.language,titles.en),"picture":load("res://environments/magic_cottage/skins/%s/preview.jpg"%id)})
+				styles.append({"value":id,"label":titles.get(I18n.language,titles.en),"picture":load("res://environments/magic_cottage/skins/%s/preview.res"%id)})
 			rows.append({"key":"attic_style","value":_state.attic_style,"choices":styles,"swatches":true})
 			names.append("Style")
 		if _state.has("attic_lift"):

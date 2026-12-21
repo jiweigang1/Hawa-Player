@@ -1,4 +1,5 @@
 .godot/
+/vendor/recovered/
 .venv/
 .cache/
 .gradle/
@@ -71,7 +72,6 @@ thru3d-signing.json
 /models/narration/
 /models/listening/
 
-/app/godot/environments/grand_cinema/
 /narration/voices/
 **/voice.json
 **/voice.new

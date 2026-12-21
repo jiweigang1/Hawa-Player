@@ -359,6 +359,8 @@ if (-not (Test-Path -LiteralPath $androidBuildScript) -or -not (Test-Path -Liter
     & "$PSScriptRoot/environment/Prepare-GodotAndroidTemplate.ps1" -ToolRoot $ToolRoot -ProjectDirectory $projectDirectory | Out-File (Join-Path $logDirectory 'android-template.log') -Encoding utf8
 }
 
+& "$PSScriptRoot/Prepare-RecoveredAssets.ps1" -Workspace $workspace
+
 # With this fixed Godot/Vendors pair, immediate --import exit crashes on a fresh
 # extension scan. Let the editor finish its background metadata work before exit.
 # Godot warnings arrive on stderr; the exit code and the logged errors below decide.
@@ -388,6 +390,12 @@ $androidBuildText = [IO.File]::ReadAllText($androidBuildScript)
 if (-not $androidBuildText.Contains($osgiExclusion)) {
     if (-not $androidBuildText.Contains('    packagingOptions {')) { throw 'Godot Android packaging block changed.' }
     $androidBuildText = $androidBuildText.Replace('    packagingOptions {', "    packagingOptions {`n$osgiExclusion")
+    [IO.File]::WriteAllText($androidBuildScript, $androidBuildText, [Text.UTF8Encoding]::new($false))
+}
+# Store UID cache and native binary scenes uncompressed so cold-start streaming never hits zlib EOF.
+$noCompressMarker = "android { androidResources { noCompress += 'bin'; noCompress += 'scn'; noCompress += 'res'; noCompress += 'ctex' } }"
+if (-not $androidBuildText.Contains($noCompressMarker)) {
+    $androidBuildText = $androidBuildText.TrimEnd() + "`n`n// Cold-start binary resource streaming guard.`n$noCompressMarker`n"
     [IO.File]::WriteAllText($androidBuildScript, $androidBuildText, [Text.UTF8Encoding]::new($false))
 }
 if ($UncompressedNativeLibraries) {

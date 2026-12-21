@@ -2,7 +2,7 @@ extends SceneTree
 
 const Blueprint := preload("res://scripts/environments/cinema_blueprint.gd")
 const Resize := preload("res://scripts/environments/cinema_picture_resize.gd")
-const MODEL := "res://environments/grand_cinema/cinema.glb"
+const MODEL := "res://environments/grand_cinema/cinema.scn"
 const Loader := preload("res://scripts/environments/cinema_loader.gd")
 var checks := 0
 var failures: Array[String] = []

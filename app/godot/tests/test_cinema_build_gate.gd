@@ -50,19 +50,19 @@ func _check_room(host: CinemaHost, id: String) -> void:
 	check((clock != null) == (id == Halls.VHS), "Wall clock only in the VHS room: " + id)
 	if id != Halls.VHS:
 		check(host._projector != null, id + " has a projection port")
-		check(textures.has(Halls.path(id, "cinema_seat_albedo.jpg")), id + " uses its own seating texture")
+		check(textures.has(Halls.path(id, "cinema_seat_albedo.res")), id + " uses its own seating texture")
 		for scan in ["carpet_color", "wall_color", "wood_color", "metal_brushed", "cloud_felt"]:
-			check(textures.has(Halls.path(Halls.GRAND, "cinema_%s.jpg" % scan)), "%s uses shared %s" % [id, scan])
-		var trim := Halls.path(Halls.GRAND, "cinema_velvet_black.jpg") if id == Halls.GRAND else "res://environments/cinema_materials/grille.png"
+			check(textures.has(Halls.path(Halls.GRAND, "cinema_%s.res" % scan)), "%s uses shared %s" % [id, scan])
+		var trim := Halls.path(Halls.GRAND, "cinema_velvet_black.res") if id == Halls.GRAND else "res://environments/cinema_materials/grille.res"
 		check(textures.has(trim), "Correct surround grille on " + id)
 		return
 	check(clock and not clock.is_stopped(), "Clock running while presented")
 	check(host._vhs_counter and host._vhs_counter.shader == Loader.VHS_COUNTER_SHADER, "VCR display loads on the deck")
 	for scan in ["metal_brushed", "wall_fabric", "wood_walnut", "vhs_linen", "vhs_palette"]:
-		check(textures.has(Halls.path(id, "cinema_%s.jpg" % scan)), "VHS room binds " + scan)
+		check(textures.has(Halls.path(id, "cinema_%s.res" % scan)), "VHS room binds " + scan)
 	for art in [1, 2]:
 		host.set_wall_art(art)
-		var expected := Halls.path(id, "drama.png" if art == 1 else "sci_fi.png")
+		var expected := Halls.path(id, "drama.res" if art == 1 else "sci_fi.res")
 		for side in ["ArtLeft", "ArtRight"]:
 			var panel := host._model.find_child(side, true, false) as MeshInstance3D
 			var material := panel.material_override as StandardMaterial3D if panel else null

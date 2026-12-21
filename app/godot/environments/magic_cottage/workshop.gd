@@ -180,7 +180,7 @@ func _ready() -> void:
 	targets["MirrorSeal"] = [homes.MirrorSeal,.22]
 	attic_targets = targets.duplicate()
 	build_crystal_ball()
-	var atlas: Texture2D = load("res://environments/magic_cottage/star-atlas.jpg")
+	var atlas: Texture2D = load("res://environments/magic_cottage/star-atlas.res")
 	for pos in [ARCH,Vector3(-3.50,1.99,-5.18),Vector3(3.50,1.99,-5.18)]:
 		var surface := MeshInstance3D.new()
 		var plane := QuadMesh.new()
@@ -318,7 +318,7 @@ func pick_next_style() -> void:
 		unseen_styles = Skins.SKINS.keys()
 		unseen_styles.erase(style)
 	next_style = "" if unseen_styles.is_empty() else str(unseen_styles.pick_random())
-	if next_style != "": ball.material_override.set_shader_parameter("scene",load("res://environments/magic_cottage/skins/%s/preview.jpg" % next_style))
+	if next_style != "": ball.material_override.set_shader_parameter("scene",load("res://environments/magic_cottage/skins/%s/preview.res" % next_style))
 	place_balls()
 
 ## At short distances a wide film can pass through the glass or its stand.

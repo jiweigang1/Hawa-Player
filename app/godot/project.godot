@@ -21,6 +21,10 @@ boot_splash/image="res://branding/thru3d-boot.png"
 config/icon="res://branding/thru3d-icon.png"
 config/distribution_channel="standard"
 
+[autoload]
+
+RecoveredAssetRedirect="*res://scripts/recovered_asset_redirect.gd"
+
 [display]
 
 window/size/viewport_width=1280

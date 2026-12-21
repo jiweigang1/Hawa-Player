@@ -29,7 +29,7 @@ static func manifest(id: String) -> Dictionary:
 	return data
 
 static func ready_to_load(id: String) -> bool:
-	for asset in ["cinema.glb", "cinema_light.jpg", "cinema_light_off.jpg"]:
+	for asset in ["cinema.scn", "cinema_light.res", "cinema_light_off.res"]:
 		if not ResourceLoader.exists(path(id, asset)): return false
 	return true
 

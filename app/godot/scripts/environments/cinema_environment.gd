@@ -11,7 +11,7 @@ const ShaderWarmup := preload("res://scripts/shader_warmup.gd")
 const Feature := preload("res://scripts/environments/cinema_feature.gd")
 const Description := preload("res://scripts/environments/cinema_loader.gd")
 const Halls := preload("res://scripts/environments/cinema_halls.gd")
-const MODEL_PATH := "res://environments/grand_cinema/cinema.glb"
+const MODEL_PATH := "res://environments/grand_cinema/cinema.scn"
 const MANIFEST_PATH := "res://environments/grand_cinema/manifest.json"
 const MAX_RAY_DISTANCE := 100.0
 const CHAIR_LANDING_TRIES := 24
@@ -678,7 +678,7 @@ func set_wall_art(index: int) -> void:
 	# Both movie posters share a single atlas. Keep a small margin at its seam.
 	var texture: Texture2D
 	if wall_art:
-		texture = load(Halls.path(hall_id, "drama.png" if wall_art == 1 else "sci_fi.png"))
+		texture = load(Halls.path(hall_id, "drama.res" if wall_art == 1 else "sci_fi.res"))
 	for side in ["ArtLeft", "ArtRight"]:
 		var print_node := _model.find_child(side, true, false) as MeshInstance3D
 		if not print_node: continue
@@ -722,10 +722,10 @@ func _load_hall(data: Dictionary) -> void:
 		_fail(validation)
 		return
 	_manifest = data
-	_model_path = Halls.path(hall_id, "cinema.glb")
-	_light_path = Halls.path(hall_id, "cinema_light.jpg")
-	_off_path = Halls.path(hall_id, "cinema_light_off.jpg")
-	_screen_path = Halls.path(hall_id, "cinema_screen_light.jpg")
+	_model_path = Halls.path(hall_id, "cinema.scn")
+	_light_path = Halls.path(hall_id, "cinema_light.res")
+	_off_path = Halls.path(hall_id, "cinema_light_off.res")
+	_screen_path = Halls.path(hall_id, "cinema_screen_light.res")
 	var status := ResourceLoader.load_threaded_request(_model_path, "PackedScene")
 	if status != OK:
 		_fail("Cinema model unavailable (%s)" % error_string(status))

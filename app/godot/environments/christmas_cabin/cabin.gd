@@ -4,7 +4,7 @@ const SECTION := "christmas_cabin"
 # Bump for new shader variants shipped under the same player version.
 const WARM_KEY := "christmas_cabin:v1"
 const LIFT_MAX := .60
-const CAROL := "res://environments/christmas_cabin/carol.ogg"
+const CAROL := "res://environments/christmas_cabin/carol.res"
 const STYLES := {"classic": Color.WHITE, "warm": Color(1.12, .88, .69), "cool": Color(.78, .93, 1.18)}
 const PLAY_LEVELS := [1., .5, .25, .1]
 

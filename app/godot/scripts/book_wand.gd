@@ -76,7 +76,7 @@ static func valid_style(id: String) -> String:
 
 ## The menu picture of a style: its handle and the start of its shaft, lying corner to corner.
 static func picture(id: String) -> Texture2D:
-	return load("res://assets/wands/%s.png" % valid_style(id))
+	return load("res://assets/wands/%s.res" % valid_style(id))
 
 func set_style(id: String) -> void:
 	id = valid_style(id)
@@ -86,7 +86,7 @@ func set_style(id: String) -> void:
 		_library = load("res://assets/wands/wands.res")
 		_wood = ShaderMaterial.new()
 		_wood.shader = preload("res://assets/wands/wand.gdshader")
-		_wood.set_shader_parameter("atlas", load("res://assets/wands/wands.png"))
+		_wood.set_shader_parameter("atlas", load("res://assets/wands/wands_atlas.res"))
 	_body.mesh = _library.get_item_mesh(_library.find_item_by_name(id))
 	_body.material_override = _wood
 

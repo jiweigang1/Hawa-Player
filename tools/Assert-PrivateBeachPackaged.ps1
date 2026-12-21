@@ -64,33 +64,19 @@ try {
     # dependencies. The offline staging JSON is deliberately not a runtime file.
     $bundle = $directory + 'beach_bundle.res'
     Assert-EntryMatchesFile $bundle (Join-Path $project $bundle)
-    foreach ($name in @('terrain.glb', 'props.glb', 'vegetation.glb', 'grill.glb')) {
-        $mapping = Read-EntryText ($directory + $name + '.import')
-        $match = [regex]::Match($mapping, '(?m)^path="res://([^"]+\.scn)"')
-        if (-not $match.Success) { throw "Beach model has no exported scene mapping: $name" }
-        $source = [IO.File]::ReadAllText((Join-Path $project ($directory + $name + '.import')))
-        $expected = [regex]::Match($source, '(?m)^path="res://([^"]+\.scn)"')
-        if (-not $expected.Success -or $match.Groups[1].Value -cne $expected.Groups[1].Value) { throw "Beach model mapping differs: $name" }
-        Assert-EntryMatchesFile $match.Groups[1].Value (Join-Path $project $match.Groups[1].Value)
+    foreach ($name in @('terrain.scn', 'props.scn', 'vegetation.scn', 'grill.scn')) {
+        Assert-EntryMatchesFile ($directory + $name) (Join-Path $project ($directory + $name))
     }
     $keys = @('micro_color', 'micro_normal', 'macro_color', 'wood_color', 'rock_color', 'rock_normal', 'rock_arm', 'static_mask', 'cliff_color', 'cliff_normal', 'sand_surface', 'wave_slopes', 'vegetation_contact', 'grill_contact', 'cloud_coverage', 'moon_albedo', 'groundcover_color', 'groundcover_normal', 'near_leaf_color', 'near_leaf_alpha', 'near_leaf_normal')
     foreach ($key in $keys) {
         $name = [string]$manifest.textures.$key
         if ([string]::IsNullOrEmpty($name)) { throw "Beach texture is absent from staging manifest: $key" }
-        $mapping = Read-EntryText ($directory + $name + '.import')
-        $match = [regex]::Match($mapping, '(?m)^path(?:\.etc2)?="res://([^"]+\.ctex)"')
-        if (-not $match.Success) { throw "Beach texture has no exported ETC2 or uncompressed mapping: $name" }
-        $relative = $match.Groups[1].Value
-        $source = [IO.File]::ReadAllText((Join-Path $project ($directory + $name + '.import')))
-        $expected = [regex]::Match($source, '(?m)^path(?:\.etc2)?="res://([^"]+\.ctex)"')
-        if (-not $expected.Success -or $relative -cne $expected.Groups[1].Value) { throw "Beach texture mapping differs: $name" }
-        Assert-EntryMatchesFile $relative (Join-Path $project $relative)
+        $ctexName = [IO.Path]::GetFileNameWithoutExtension($name) + '.res'
+        Assert-EntryMatchesFile ($directory + $ctexName) (Join-Path $project ($directory + $ctexName))
     }
     foreach ($name in @($manifest.study.firework_streams) + @('sparkler-fizz.wav','candle-pop-0.wav','candle-pop-1.wav','candle-pop-2.wav','candle-pop-3.wav','sea-monster-roar.wav','skewer-chew.wav','straw-sip.wav')) {
-        $mapping = Read-EntryText ($directory + $name + '.import')
-        $match = [regex]::Match($mapping, '(?m)^path="res://([^"]+\.sample)"')
-        if (-not $match.Success) { throw "Beach audio has no exported mapping: $name" }
-        Assert-EntryMatchesFile $match.Groups[1].Value (Join-Path $project $match.Groups[1].Value)
+        $resName = [IO.Path]::GetFileNameWithoutExtension($name) + '.res'
+        Assert-EntryMatchesFile ($directory + $resName) (Join-Path $project ($directory + $resName))
     }
     foreach ($name in @('firework_spark.gdshader', 'body_halo.gdshader', 'sky_texture.gdshaderinc', 'time_sky_common.gdshaderinc', 'moon_surface.gdshaderinc', 'moving_shadow.gdshaderinc', 'ground_cover.gdshaderinc', 'rock.gdshader', 'props.gdshader', 'foliage.gdshader', 'grill.gdshader', 'moving_shadow_depth.gdshader', 'props_low.gdshader', 'foliage_low.gdshader', 'grill_low.gdshader')) {
         $relative = 'shaders/private_beach/' + $name

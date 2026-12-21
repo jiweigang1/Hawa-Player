@@ -65,4 +65,4 @@ static func instances(layer: Dictionary, amount: int, low_end: bool) -> int:
 	return maxi(1, roundi(int(layer.count) * float(AMOUNTS[clean_amount(amount)]) * (LOW_END_SCALE if low_end else 1.0)))
 
 static func sound_path(row: Dictionary) -> String:
-	return "res://assets/audio/%s.ogg" % row.sound if not str(row.get("sound", "")).is_empty() else ""
+	return "res://assets/audio/%s.res" % row.sound if not str(row.get("sound", "")).is_empty() else ""

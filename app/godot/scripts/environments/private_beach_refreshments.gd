@@ -56,7 +56,7 @@ static func build(state: Dictionary,top: Vector3) -> void:
 		root.add_child(node)
 		node.position=top+(Vector3(-.23 if index==0 else .23,0,-.16) if index<2 else Vector3(-.07+.14*((index-2)%2),.025,-.015+.09*((index-2)/2)))
 		state.slots.append({"kind":kind,"node":node,"rest":node.transform,"available":true,"restock":0.0})
-	state.snack_sounds={"fruit":sound(false),"drink":load("res://environments/private_beach/straw-sip.wav"),"skewer":load("res://environments/private_beach/skewer-chew.wav")}
+	state.snack_sounds={"fruit":sound(false),"drink":load("res://environments/private_beach/straw-sip.res"),"skewer":load("res://environments/private_beach/skewer-chew.res")}
 	var audio := AudioStreamPlayer3D.new(); audio.name="RefreshmentSound"; root.add_child(audio)
 	audio.volume_db=-20; audio.unit_size=.5; audio.max_distance=3; state.snack_audio=audio
 

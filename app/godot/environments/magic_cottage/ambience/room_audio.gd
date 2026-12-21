@@ -1,7 +1,7 @@
 extends Node3D
 ## Mono room-local emitters, as in spell_audio.gd. The camera/listener supplies
 ## the ears, including when the whole room has been recentered in XR.
-const PATH := "res://environments/magic_cottage/ambience/%s.ogg"
+const PATH := "res://environments/magic_cottage/ambience/%s.res"
 const SEAT := Vector3(0, 1.15, 1.82)
 const HEARTH := Vector3(-4.36, .89, -2.62)
 # Keep aligned with keepsakes.gd. Seat lift only changes the Y coordinate.
