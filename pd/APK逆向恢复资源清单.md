@@ -12,7 +12,7 @@
 | --- | --- |
 | 来源设备 | Meta Quest 3（ADB 设备号 `2G0YC1ZF7L0FS9`） |
 | 来源应用 | `com.thru3d.quest` v0.20.5（头显中已安装的官方版本） |
-| 本地备份 | `build/device-apk/base.apk`（980,556,010 字节，约 935.2 MiB） |
+| 本地备份 | `build/device-apk/Thru3D-QUEST-0.20.5-official.apk`（980,556,010 字节，约 935.2 MiB） |
 | APK 内部结构 | 3,311 个文件条目，解压后共约 1,413.7 MiB |
 | 提取原因 | 公开 GitHub 仓库移除了私有 AI 模型、定制 MPV 原生库及部分大型 Godot 二进制场景/纹理，仅保留代码与配置 |
 
@@ -20,9 +20,9 @@
 
 1. **非 Godot 资源（AI 模型、原生库、提取器等）**：共 **75 个文件**，**768,916,425 字节（约 733.6 MiB）**，全部与 APK 字节级一致。
 2. **Godot 工程资源（`app/godot/`）**：共 **1,097 个文件**与 APK 一致（约 379.5 MiB）。其中 **768 个文件（约 375.5 MiB）** 为公开仓库未包含、从 APK 恢复的未跟踪文件（含 417 个 `.godot/imported/` 缓存文件，以及 543 + 38 个项目资源文件）。
-3. **最终 APK 打包补回**：针对 Godot 4.7.2 导出时因缺少源文件（`.glb` / `.png` / `.ogg`）而跳过的孤立导入项，向 `Thru3D-QUEST-debug.apk` 重新注入了 **566 个二进制资源条目**（565 个 `.import` / `.godot/imported/*` + 1 个 `christmas_cabin/gifts.scn`）。
+3. **最终 APK 打包补回**：针对 Godot 4.7.2 导出时因缺少源文件（`.glb` / `.png` / `.ogg`）而跳过的孤立导入项，向 `Thru3D-QUEST-0.20.6-debug.apk` 重新注入了 **566 个二进制资源条目**（565 个 `.import` / `.godot/imported/*` + 1 个 `christmas_cabin/gifts.scn`）。
 4. **导出场景 `room.scn` 与 UID 映射表修复（解决圣诞小屋黑屏）**：
-   - **场景资源被剥离**：由于本地 `.godot` 编辑器缓存不完整，Godot 4.7.2 在 `--export-debug` 时把 `christmas_cabin/room.tscn` 中的 6 个 `.res` 网格和 9 张纹理误判为无效并剥离（导出的 `.godot/exported/133200997/export-...-room.scn` 从 6,999 字节缩至 2,722 字节，`MeshInstance3D.mesh` 全为 `null`），导致真机运行 `cabin.gd:47` 报 `get_surface_count` 空指针并黑屏。已从 `base.apk` 恢复完整的 `room.scn`（18 个外部引用完整）。
+   - **场景资源被剥离**：由于本地 `.godot` 编辑器缓存不完整，Godot 4.7.2 在 `--export-debug` 时把 `christmas_cabin/room.tscn` 中的 6 个 `.res` 网格和 9 张纹理误判为无效并剥离（导出的 `.godot/exported/133200997/export-...-room.scn` 从 6,999 字节缩至 2,722 字节，`MeshInstance3D.mesh` 全为 `null`），导致真机运行 `cabin.gd:47` 报 `get_surface_count` 空指针并黑屏。已从 `Thru3D-QUEST-0.20.5-official.apk` 恢复完整的 `room.scn`（18 个外部引用完整）。
    - **UID 映射表重建**：用 Godot 4.7.2 扫描全部 419 个 `.import` 重新生成 `assets/.godot/uid_cache.bin`（65,302 字节），经 `ResourceUID.has_id()` 逐一验证覆盖率达 100%（包含 `winter_village.webp` 等 `uid://bl1xgthjptp7`）。
 
 ---
@@ -134,7 +134,7 @@
 | `assets/audio/` | 14 | 0.02 MiB | 12 首环境音乐（晨曦、远山城市、森林风、细雨、云漫步、山涧、海浪、时光、夏夜、微风、星眠、云海）的 `.ogg.import` 及 `provenance.json`、`CREDITS.txt` |
 | 其他（`input/`、`i18n/`、`assets/wands/`、`provider-icons/`、`models/controllers/`、`backgrounds/`） | — | — | 输入映射、多语言词条、魔法棒资源、网盘/服务商图标、手柄配置与背景预览 |
 
-> **打包说明**：由于公开仓库缺少上述资源对应的原始 `.glb` / `.png` / `.ogg` 源文件，Godot 4.7.2 执行 `--export-debug` 时会将 565 个 `.import` / `.godot/imported/*` 及 `gifts.scn` 视为孤立文件而跳过。最终通过 `patch_apk_imports.py` 将这 566 个经 SHA-256 核验的条目从 `base.apk` 注入新 APK，并重新执行 `zipalign -P 16` 与 Debug 签名，通过了全部 `Assert-*Packaged.ps1` 校验。
+> **打包说明**：由于公开仓库缺少上述资源对应的原始 `.glb` / `.png` / `.ogg` 源文件，Godot 4.7.2 执行 `--export-debug` 时会将 565 个 `.import` / `.godot/imported/*` 及 `gifts.scn` 视为孤立文件而跳过。最终通过 `patch_apk_imports.py` 将这 566 个经 SHA-256 核验的条目从 `Thru3D-QUEST-0.20.5-official.apk` 注入新 APK，并重新执行 `zipalign -P 16` 与 Debug 签名，通过了全部 `Assert-*Packaged.ps1` 校验。
 
 ---
 
@@ -156,9 +156,9 @@
 | `research/object_scan/android/prepare_runtime.py` | 拍照扫描运行时提取、SHA-256 校验及 `--verify-apk` 包内检查 |
 | `tools/environment/Prepare-NarrationModels.ps1` | 校验旁白 TTS / 声音克隆 / VAD 模型完整性 |
 | `tools/Assert-*Packaged.ps1` | 对最终 APK 中的影院、私人海滩、图片、听写、日漫、WebVideo、AirPlay 等资源做哈希校验 |
-| `D:\DevCache\thru3d-toolchain\tmp\restore_godot_assets.py` | 从 `base.apk` 恢复缺失的 Godot 项目文件 |
+| `D:\DevCache\thru3d-toolchain\tmp\restore_godot_assets.py` | 从 `Thru3D-QUEST-0.20.5-official.apk` 恢复缺失的 Godot 项目文件 |
 | `D:\DevCache\thru3d-toolchain\tmp\patch_apk_imports.py` | 向导出的 APK 注入被 Godot 跳过的孤立二进制导入资源 |
-| `D:\DevCache\thru3d-toolchain\tmp\audit_apk_recovery.py` | 扫描本地文件并与 `base.apk` 做大小 + SHA-256 精确比对（输出 `apk_recovery_audit.json`） |
+| `D:\DevCache\thru3d-toolchain\tmp\audit_apk_recovery.py` | 扫描本地文件并与 `Thru3D-QUEST-0.20.5-official.apk` 做大小 + SHA-256 精确比对（输出 `apk_recovery_audit.json`） |
 
 ---
 

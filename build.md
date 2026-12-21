@@ -23,7 +23,7 @@
 | Godot 编辑器 | 4.7.2.stable.official.ed1daf0bf | `D:\Software\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe` |
 | Godot Android 模板 | 4.7.2.stable（源码模板已准备） | `...\godot-templates` |
 | Python 虚拟环境 | 项目 `.venv` | `D:\Javaworks\Hawa-Player\.venv` |
-| 官方 APK 备份 | `com.thru3d.quest` v0.20.5（用于补齐私有资源） | `D:\Javaworks\Hawa-Player\build\device-apk\base.apk` |
+| 官方 APK 备份 | `com.thru3d.quest` v0.20.5（用于补齐私有资源） | `D:\Javaworks\Hawa-Player\build\device-apk\Thru3D-QUEST-0.20.5-official.apk` |
 
 **Gradle 代理配置**（`D:\DevCache\thru3d-toolchain\gradle-cache\gradle.properties`）：
 ```properties
@@ -44,12 +44,12 @@ export/android/android_sdk_path = "D:/DevCache/thru3d-toolchain/android-sdk"
 
 ## 二、私有资源准备（公开仓库缺失部分）
 
-公开仓库剥离了 AI 模型、定制 MPV 原生库和部分 Godot 二进制资源。本项目从用户自有 Quest 3 的官方安装包（`base.apk`）中恢复了缺失文件，完整清单见 [`pd/APK逆向恢复资源清单.md`](pd/APK逆向恢复资源清单.md)。
+公开仓库剥离了 AI 模型、定制 MPV 原生库和部分 Godot 二进制资源。本项目从用户自有 Quest 3 的官方安装包（`Thru3D-QUEST-0.20.5-official.apk`）中恢复了缺失文件，完整清单见 [`pd/APK逆向恢复资源清单.md`](pd/APK逆向恢复资源清单.md)。
 
 1. **MPV / FFmpeg 原生库**（8 个 `.so`）：备份于 `build/device-apk/mpv-libs/`，部署到 `android/player-plugin/src/main/jniLibs/arm64-v8a/`。
 2. **AI 模型**：MOSS-TTS（旁白/声音克隆）、Silero VAD、Moonshine en/ja（听写）、ZipDepth / DA360 / DepthAnythingV2（深度 MNN）、RVM（抠图）、PP-OCRv6（日漫/文本保护）、U²-Net（拍照扫描），放置于 `models/` 与 `android/player-plugin/src/main/assets/`。
 3. **拍照扫描运行时**：执行 `python research/object_scan/android/prepare_runtime.py`，生成 `build/object-scan/production/`（`libopencv_java4.so`、`libquest_photo_scan.so`、`fit.cl`、`u2netp.onnx`）。
-4. **Godot 3D 资源**：从 `base.apk` 恢复缺失的 `.res` / `.import` / `experience.dat` / `gifts.scn` 等到 `app/godot/`（脚本：`D:\DevCache\thru3d-toolchain\tmp\restore_godot_assets.py`）。
+4. **Godot 3D 资源**：从 `Thru3D-QUEST-0.20.5-official.apk` 恢复缺失的 `.res` / `.import` / `experience.dat` / `gifts.scn` 等到 `app/godot/`（脚本：`D:\DevCache\thru3d-toolchain\tmp\restore_godot_assets.py`）。
 5. **WebVideo**：恢复 `build/web-video/yt-dlp.zip`（SHA-256：`e5e36eda175ae4e0f747d2609c0eba4b99bf775e83b994adc07d538e88c6827d`）。
 
 ---
@@ -120,18 +120,19 @@ cd /d/Javaworks/Hawa-Player/app/godot
 # 先刷新导入缓存（避免导出时误判 .res/.import 为无效资源）
 "$GODOT_EXE" --headless --xr-mode off --editor --quit-after 120
 # 导出 Debug APK（--xr-mode off 避免 OpenXR profile_def 空指针）
-"$GODOT_EXE" --headless --xr-mode off --path . --export-debug "Quest" "D:/Javaworks/Hawa-Player/build/output/Thru3D-QUEST-debug.apk"
+"$GODOT_EXE" --headless --xr-mode off --path . --export-debug "Quest" "D:/Javaworks/Hawa-Player/build/output/Thru3D-QUEST-0.20.6-debug.apk"
 ```
 
 ### 5. 补齐被 Godot 跳过的孤立二进制资源（关键！）
-由于源文件 `.glb`/`.png`/`.ogg` 不在仓库中，Godot 导出会跳过孤立 `.import` / `.godot/imported/*`，且可能剥离 `christmas_cabin/room.scn` 的网格引用。用 Python 从 `base.apk` 补齐：
+由于源文件 `.glb`/`.png`/`.ogg` 不在仓库中，Godot 导出会跳过孤立 `.import` / `.godot/imported/*`，且可能剥离 `christmas_cabin/room.scn` 的网格引用。用 Python 从 `Thru3D-QUEST-0.20.5-official.apk` 补齐：
 
 ```bash
 python "D:/DevCache/thru3d-toolchain/tmp/patch_apk_imports.py"   # 注入 566 个经 SHA-256 核验的 .import/.godot/imported/gifts.scn
 ```
 同时检查并修复两项：
-- **`assets/.godot/exported/133200997/export-...-room.scn`**：若体积小于 6,999 字节（被剥离网格），替换为 `base.apk` 中的完整版本。
+- **`assets/.godot/exported/133200997/export-...-room.scn`**：若体积小于 6,999 字节（被剥离网格），替换为 `Thru3D-QUEST-0.20.5-official.apk` 中的完整版本。
 - **`assets/.godot/uid_cache.bin`**：在解包目录运行 `Godot --headless --editor --quit-after 90` 扫描全部 419 个 `.import` 重新生成，确保 `ResourceUID.has_id()` 100% 覆盖。
+- **关键启动文件不压缩存储**：写回 APK 时，`uid_cache.bin` 与 `room.scn` 必须使用 `zipfile.ZIP_STORED`（不压缩，脚本：`apply_final_fix.py`）。这样 Android 通过 `mmap` 直接映射读取，避免安装后首次启动高 I/O 压力下 zlib 流式解压短读导致 `Premature end of file (EOF)` 或 UID 缓存提前中断。
 
 ### 6. 16 KB 页对齐与 Debug 签名
 ```powershell
@@ -140,7 +141,7 @@ $ks = "D:\Javaworks\Hawa-Player\keystore\signing\thru3d-debug.keystore"
 & "$bt\zipalign.exe" -f -P 16 4 Thru3D-QUEST-debug.patched.apk aligned.apk
 & "$bt\apksigner.bat" sign --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false `
   --ks $ks --ks-pass pass:thru3d-debug-local --ks-key-alias thru3d-debug --key-pass pass:thru3d-debug-local `
-  --out build\output\Thru3D-QUEST-debug.apk aligned.apk
+  --out build\output\Thru3D-QUEST-0.20.6-debug.apk aligned.apk
 ```
 
 ### 7. 完整校验与安装到头显
@@ -149,7 +150,7 @@ $ks = "D:\Javaworks\Hawa-Player\keystore\signing\thru3d-debug.keystore"
 GODOT_EXE="D:\Software\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe"   "D:/DevCache/thru3d-toolchain/pwsh/7.4.6/pwsh.exe" -NoProfile -ExecutionPolicy Bypass   -File "D:/DevCache/thru3d-toolchain/tmp/verify_final_apk.ps1"
 
 # 安装（若头显剩余空间不足 1.5 GB，先 adb uninstall com.wapok.thru3d）
-"D:/DevCache/thru3d-toolchain/android-sdk/platform-tools/adb.exe" install -r "D:/Javaworks/Hawa-Player/build/output/Thru3D-QUEST-debug.apk"
+"D:/DevCache/thru3d-toolchain/android-sdk/platform-tools/adb.exe" install -r "D:/Javaworks/Hawa-Player/build/output/Thru3D-QUEST-0.20.6-debug.apk"
 ```
 > Debug 包名为 `com.wapok.thru3d`，可与官方版 `com.thru3d.quest` 共存，不会覆盖老版本。
 

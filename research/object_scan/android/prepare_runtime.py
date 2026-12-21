@@ -13,7 +13,7 @@ from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parents[3]
 PRODUCTION = WORKSPACE / "build" / "object-scan" / "production"
-DEVICE_APK = WORKSPACE / "build" / "device-apk" / "base.apk"
+DEVICE_APK = WORKSPACE / "build" / "device-apk" / "Thru3D-QUEST-0.20.5-official.apk"
 
 RUNTIME_FILES = {
     "assets/photo-scan/fit.cl": (
