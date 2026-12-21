@@ -27,8 +27,10 @@ D:\DevCache\thru3d-toolchain\pwsh\7.4.6\pwsh.exe -ExecutionPolicy Bypass -File .
 - `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行完整校验。
 - `publish.ps1 -Build`：先执行完整编译再安装。
 - `publish.ps1 -CleanInstall`：先卸载 `com.wapok.thru3d` 再安装（头显存储不足报 `INSTALL_FAILED_INSUFFICIENT_STORAGE` 时使用）。
-- `publish.ps1 -Launch`：安装完成后自动启动应用。
+- `publish.ps1 -Launch`：安装完成后自动启动应用（若设备处于 `unauthorized`/`offline`，会等待最多 30 秒供你在头显内勾选“始终允许”并确认，无需重跑脚本）。
 - `publish.ps1 -Serial <设备序列号>`：连接多台设备时指定目标头显。
+- `publish.ps1 -Connect <ip>:<port>`：连接无线 ADB 头显；脚本会将上次目标保存到 `build/output/.publish-target`，后续运行自动复用/重连。
+- `publish.ps1 -LaunchOnly`：跳过 APK 校验与安装，直接复用已连接设备和已安装应用启动。
 
 依赖的仓库内工具脚本：
 - `tools/Prepare-RecoveredAssets.ps1`：按 `tools/recovery/recovered-assets.manifest.json` 校验本地私有模型、原生库与转换后的 Godot `.res`/`.scn` 资源（路径 + 大小 + SHA-256 + UID）。
