@@ -77,8 +77,10 @@ try {
         }
     }
 } finally { $archive.Dispose() }
-& git -c "safe.directory=$($workspace.Replace('\','/'))" -C $workspace apply --no-index --whitespace=nowarn "--directory=.cache/openlist/OpenList-$revision" $requestPatch
-if ($LASTEXITCODE) { throw 'OpenList request context patch failed.' }
+if ((Get-Item -LiteralPath $requestPatch).Length -gt 0) {
+    & git -c "safe.directory=$($workspace.Replace('\','/'))" -C $workspace apply --no-index --whitespace=nowarn "--directory=.cache/openlist/OpenList-$revision" $requestPatch
+    if ($LASTEXITCODE) { throw 'OpenList request context patch failed.' }
+}
 & git -c "safe.directory=$($workspace.Replace('\','/'))" -C $workspace apply --no-index --whitespace=nowarn "--directory=.cache/openlist/OpenList-$revision" $copyPatch
 if ($LASTEXITCODE) { throw 'OpenList create-only upload patch failed.' }
 $storageModel = Join-Path $source 'internal\model\storage.go'
