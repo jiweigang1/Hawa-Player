@@ -671,6 +671,8 @@ func _ready() -> void:
 	vr_passthrough_menu.name = "VrPassthroughExit"
 	add_child(vr_passthrough_menu)
 	vr_passthrough_menu.exit_requested.connect(_leave_vr_passthrough)
+	vr_passthrough_menu.level_preview.connect(_preview_passthrough_level)
+	vr_passthrough_menu.level_committed.connect(_commit_passthrough_level)
 	toolbox = preload("res://scripts/toolbox/tool_session.gd").new()
 	toolbox.name = "Toolbox"
 	add_child(toolbox)
@@ -873,6 +875,7 @@ func _ready() -> void:
 	player_menu.bookmark_loop_requested.connect(_on_bookmark_loop_request)
 	player_menu.bookmark_mode_requested.connect(_on_bookmark_mode_requested)
 	player_menu.setting_requested.connect(_on_player_setting)
+	player_menu.passthrough_level_preview.connect(_preview_passthrough_level)
 	player_menu.volume_requested.connect(_on_menu_volume)
 	player_menu.file_audio_requested.connect(_on_file_audio)
 	player_menu.whisper_haptic.connect(_on_whisper_haptic)
@@ -7684,6 +7687,11 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			_update_background()
 			for menu in [recent_menu, video_menu, photo_menu]:
 				if menu and menu.visible: menu.refresh()
+		"passthrough_level":
+			_commit_passthrough_level(float(value))
+			_update_background()
+			for menu in [recent_menu, video_menu, photo_menu]:
+				if menu and menu.visible: menu.refresh()
 		"alpha_profile":
 			if str(value) in video.ALPHA_PROFILES:
 				settings.set_value("alpha", "profile", str(value))
@@ -8159,7 +8167,7 @@ func _on_player_setting(key: String, value: Variant) -> void:
 		"subtitle_delay", "secondary_subtitle_delay":
 			if value is Dictionary and not video.commit_subtitle_delay(float(value.value), str(value.source_uri), str(value.get("subtitle_key", "__current__"))):
 				if is_instance_valid(player_menu): player_menu.refresh()
-		"alpha_keep_background", "alpha_mask_blend", "seek_mode", "hdr_to_sdr", "depth_render", "depth_edge_steady", "depth_edge_fade", DepthMotion.KEY, DepthFullSize.KEY, DepthBackend.KEY, MatteBackend.KEY, MatteModel.KEY, "video_auto_3d", "depth_text_protection", "subtitle_distance", "subtitle_follow_view", "stereo_focus_mode", "subtitle_position", "subtitle_horizontal_position", "subtitle_vertical_position", "subtitle_direction", "subtitle_style", "subtitle_pgs_tint", "subtitle_line": _on_setting_changed(key, value)
+		"alpha_keep_background", "passthrough_level", "alpha_mask_blend", "seek_mode", "hdr_to_sdr", "depth_render", "depth_edge_steady", "depth_edge_fade", DepthMotion.KEY, DepthFullSize.KEY, DepthBackend.KEY, MatteBackend.KEY, MatteModel.KEY, "video_auto_3d", "depth_text_protection", "subtitle_distance", "subtitle_follow_view", "stereo_focus_mode", "subtitle_position", "subtitle_horizontal_position", "subtitle_vertical_position", "subtitle_direction", "subtitle_style", "subtitle_pgs_tint", "subtitle_line": _on_setting_changed(key, value)
 		"viewing_eye": video.set_viewing_eye(int(value))
 		"spatial_auto_disparity": video.set_spatial_auto_disparity(bool(value))
 		"spatial_match_fov":
@@ -8338,6 +8346,7 @@ func _menu_state() -> Dictionary:
 	var cottage_film := _cottage_screen.attached and _cottage_picture_active()
 	var free_picture := _free_picture_active()
 	var result := {"has_video": not video.local_uri.is_empty() and video.media.accepts(video.media.session_id),
+		"mr_passthrough_active": _mr_passthrough_active(), "passthrough_level": _passthrough_level(),
 		"danmaku": video.danmaku.snapshot(), "danmaku_transparency": video.danmaku.transparency,
 		"has_previous_video": not _adjacent_video(-1).is_empty(), "has_next_video": not _adjacent_video(1).is_empty() or (video_queue.any(func(row): return row.uri == video.local_uri) and (video_queue_pages.has_more() or playback_mode == "repeat_all")),
 		"playing": video.requested_play, "playback_state": video.media.state, "loading_caption": _video_loading_caption(),
@@ -10178,6 +10187,7 @@ func _update_background() -> void:
 		wants_passthrough = scenery.choice == "passthrough"
 		hide_scenery = false
 	if video: video.alpha_over_scenery = keep_background and scenery.choice != "passthrough"
+	if display: display.set_passthrough_level(_passthrough_level())
 	# Background updates can come while the app is still adding its own children (a setting restored
 	# at startup), where add_child fails: the room is built on the next frame instead.
 	var show_room: bool = not hide_scenery and not wants_passthrough and not covering
@@ -10241,6 +10251,7 @@ func _update_background() -> void:
 	var passthrough: bool = (wants_passthrough or window_on) and display.supports_passthrough()
 	if display.applied_passthrough != passthrough or display.requested_passthrough != passthrough:
 		display.set_passthrough(passthrough)
+	if recent_menu: recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), _passthrough_level())
 	portrait_screen.finish(self)
 	# A VR cutout lies on the 50 m sphere, behind every wall of an imported scene; only the flat
 	# portrait has a real place among the scene's surfaces.
@@ -10402,6 +10413,7 @@ func _session_controls_state() -> Dictionary:
 		"passthrough_visible": _active_background() != null and (_active_background().choice != "passthrough" or _vr_video_present()),
 		"passthrough_supported": display.supports_passthrough(), "wrong_package": display.on_wrong_package(),
 		"passthrough": passthrough_window.on() or (_vr_passthrough_active() if _vr_video_present() and not _person_passthrough() else display.applied_passthrough and not display.keep_scenery),
+		"mr_passthrough_active": _mr_passthrough_active(), "passthrough_level": _passthrough_level(),
 		"alpha": _person_passthrough(),
 		"passthrough_mode": _passthrough_mode(), "passthrough_window": passthrough_window.on(),
 		"passthrough_redraw": _window_passthrough_possible(),
@@ -10839,6 +10851,7 @@ func _sync_vr_passthrough_menu() -> void:
 	var head: Variant = _head_pose()
 	if head != null: vr_passthrough_menu.follow_head(head)
 	vr_passthrough_menu.visible = true
+	vr_passthrough_menu.level = _passthrough_level()
 	for hand in ControllerBindings.HANDS: _update_menu_pointer(hand)
 
 func _leave_vr_passthrough() -> void:
@@ -11435,6 +11448,38 @@ func _alpha_keep_background() -> bool:
 	if QiyuController.vr700: return true
 	var model := str(android_report.get("model", ""))
 	return _alpha_keep_background_default(OS.get_model_name() if model.is_empty() else model)
+
+## MR camera passthrough visibility: 1.0 shows the room unchanged, 0.0 hides it behind black.
+func _passthrough_level() -> float:
+	var stored: Variant = settings.get_value("passthrough", "level", 1.0)
+	if stored is float or stored is int:
+		var value := float(stored)
+		if is_finite(value): return clampf(value, 0.0, 1.0)
+	return 1.0
+
+func _mr_passthrough_active() -> bool:
+	return display != null and display.mr_passthrough_active()
+
+func _preview_passthrough_level(value: float) -> void:
+	if not is_finite(value): return
+	var clamped := clampf(value, 0.0, 1.0)
+	# Moving the MR opacity slider expresses clear intent to see the camera: leave virtual scenery.
+	if clamped < 0.999 and _mr_passthrough_active() and _alpha_keep_background():
+		_on_setting_changed("alpha_keep_background", false)
+	if display: display.set_passthrough_level(clamped)
+	if is_instance_valid(player_menu):
+		player_menu._mr_preview = clamped
+		player_menu._refresh_mr()
+	if is_instance_valid(vr_passthrough_menu):
+		vr_passthrough_menu.level = clamped
+		vr_passthrough_menu._refresh()
+
+func _commit_passthrough_level(value: float) -> void:
+	if not is_finite(value): return
+	var clamped := clampf(value, 0.0, 1.0)
+	settings.set_value("passthrough", "level", clamped)
+	settings.save(settings_path)
+	_preview_passthrough_level(clamped)
 
 ## The model size and Alpha rate a headset starts with until the user picks one. (The size stays out of the
 ## header: tools check that its quoted sizes there are exactly the RVM profiles.)

@@ -293,9 +293,11 @@ if (-not (Test-Path -LiteralPath $godotApi)) {
 # A cold Gradle daemon prints an SDK XML warning on stderr; only the exit code decides.
 $ErrorActionPreference = 'Continue'
 [string[]]$pluginTasks = @(':player-plugin:assembleDebug', ':player-plugin:assembleRelease', ':web-browser:assembleDebug', ':web-browser:assembleRelease')
-& "$workspace\android\gradlew.bat" -p "$workspace\android" "-PgodotAarPath=$godotApi" "-PincludeDiagnostics=$($IncludeDiagnostics.IsPresent.ToString().ToLowerInvariant())" "-PrvmDistillCandidate=$RvmDistillCandidate" "-PdouyinPlaybackLog=$($DouyinPlaybackLog.IsPresent.ToString().ToLowerInvariant())" @pluginTasks $(if ($SkipUnitTests) { @() } else { @(':player-plugin:testDebugUnitTest', ':web-browser:testDebugUnitTest') }) --console=plain 2>&1 | Out-File (Join-Path $logDirectory 'plugin-build.log') -Encoding utf8
+$pluginTimer = [Diagnostics.Stopwatch]::StartNew()
+& "$workspace\android\gradlew.bat" -p "$workspace\android" "-PgodotAarPath=$godotApi" "-PincludeDiagnostics=$($IncludeDiagnostics.IsPresent.ToString().ToLowerInvariant())" "-PrvmDistillCandidate=$RvmDistillCandidate" "-PdouyinPlaybackLog=$($DouyinPlaybackLog.IsPresent.ToString().ToLowerInvariant())" @pluginTasks $(if ($SkipUnitTests) { @() } else { @(':player-plugin:testDebugUnitTest', ':web-browser:testDebugUnitTest') }) --parallel --console=plain 2>&1 | Out-File (Join-Path $logDirectory 'plugin-build.log') -Encoding utf8
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { throw 'Android plugin build failed; inspect build/output/logs/plugin-build.log.' }
+Write-Host ("Plugin AARs built in {0} min" -f [math]::Round($pluginTimer.Elapsed.TotalMinutes, 1))
 $pluginDirectory = Join-Path $projectDirectory 'addons\quest_player\bin'
 if ($XrVendor -eq 'OpenXR') {
     & "$workspace/.venv/Scripts/python.exe" "$PSScriptRoot/environment/prepare_yvr_openxr.py" --aar "$pluginDirectory/yvr-openxr.aar"
@@ -408,16 +410,36 @@ if ($UncompressedNativeLibraries) {
 }
 $exportArguments += @($(if ($BuildType -eq 'Release') { '--export-release' } else { '--export-debug' }),$exportPreset,$apkPath)
 $ErrorActionPreference = 'Continue'
-& $env:GODOT_EXE @exportArguments 2>&1 | ForEach-Object {
-    $safeLine = [string]$_
-    foreach ($secret in @($env:GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD,$env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD)) {
-        if ($secret) { $safeLine = $safeLine.Replace($secret,'<redacted>') }
+$exportLogPath = Join-Path $logDirectory 'godot-export.log'
+$exportSucceeded = $false
+for ($exportAttempt = 1; $exportAttempt -le 2 -and -not $exportSucceeded; $exportAttempt++) {
+    $exportTimer = [Diagnostics.Stopwatch]::StartNew()
+    & $env:GODOT_EXE @exportArguments 2>&1 | ForEach-Object {
+        $safeLine = [string]$_
+        foreach ($secret in @($env:GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD,$env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD)) {
+            if ($secret) { $safeLine = $safeLine.Replace($secret,'<redacted>') }
+        }
+        $safeLine
+    } | Out-File $exportLogPath -Encoding utf8
+    $exportExitCode = $LASTEXITCODE
+    $exportMinutes = [math]::Round($exportTimer.Elapsed.TotalMinutes, 1)
+    Write-Host ("Godot export attempt {0} finished in {1} min (exit {2})" -f $exportAttempt, $exportMinutes, $exportExitCode)
+    if ($exportExitCode -eq 0) { $exportSucceeded = $true; break }
+    # A stale Gradle incremental-packaging state (AGP IncrementalSplitterRunnable) is
+    # recoverable: stop daemons, drop the APK intermediates/history, then build once more.
+    $packagingLooksStale = (Get-Content $exportLogPath -Raw) -match 'IncrementalSplitterRunnable|PackageAndroidArtifact|packageStandardDebug'
+    if ($exportAttempt -eq 1 -and $packagingLooksStale) {
+        Write-Host 'Gradle packaging state looks stale; stopping daemons and clearing APK intermediates, then retrying once.'
+        & (Join-Path $projectDirectory 'android/build/gradlew.bat') --stop 2>&1 | Out-Null
+        Remove-Item (Join-Path $projectDirectory 'android/build/.gradle') -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $projectDirectory 'android/build/build/intermediates/apk') -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $projectDirectory 'android/build/build/outputs/apk') -Recurse -Force -ErrorAction SilentlyContinue
+    } else {
+        break
     }
-    $safeLine
-} | Out-File (Join-Path $logDirectory 'godot-export.log') -Encoding utf8
-$exportExitCode = $LASTEXITCODE
+}
 $ErrorActionPreference = 'Stop'
-if ($exportExitCode -ne 0) { throw 'APK export failed; inspect build/output/logs/godot-export.log.' }
+if (-not $exportSucceeded) { throw 'APK export failed; inspect build/output/logs/godot-export.log.' }
 if ((Get-Content (Join-Path $logDirectory 'godot-export.log') -Raw) -match '(?m)^(SCRIPT ERROR:|SHADER ERROR:|ERROR:)') { throw 'Godot export reported errors.' }
 if ($UncompressedNativeLibraries) {
     # Legacy extraction does not page-align stored libraries. Finish this new APK

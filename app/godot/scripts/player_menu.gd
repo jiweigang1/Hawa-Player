@@ -53,6 +53,11 @@ const MUSIC_OPEN := 981
 const CAPTURE := 982
 const CAPTURE_PICTURE := 983
 const CAPTURE_RECORD := 984
+const MR_OPACITY := 998011
+const MR_RAIL_CENTER_Y := 0.455
+const MR_RAIL_SIZE := Vector2(0.16, 0.40)
+const MR_OPACITY_RAIL := 998012
+const MR_OPACITY_RESET := 998013
 const PIP := 998000
 const PIP_COUNT := 998010
 const PipControls := preload("res://scripts/video_pip_controls.gd")
@@ -125,6 +130,7 @@ var _listening_status: Label3D
 var _audio_source := ""
 var choices := ChoiceFields.new(self)
 signal setting_requested(key: String, value: Variant)
+signal passthrough_level_preview(value: float)
 const MODE := 120
 static var SELECTED: Color:
 	get: return UiTheme.color("selected")
@@ -560,6 +566,12 @@ var _file_audio_target := -1
 var _file_volume_names: Array = []
 var _depth_open := false
 var _depth_hand := ""
+var _mr_hand := ""
+var _mr_open := false
+var _mr_preview := 1.0
+var _mr_knob: MeshInstance3D
+var _mr_fill: MeshInstance3D
+var _mr_label: Label3D
 var _depth_sent := -1
 var _depth_fill: MeshInstance3D
 var _depth_knob: MeshInstance3D
@@ -771,6 +783,57 @@ func allows_pip_input() -> bool:
 	return visible and section == 0 and _state.get("has_video", false) and _adjustment.is_empty() \
 		and choices.opened.is_empty() and not _audio_open and not disc_titles.opened and not _mode_open and not _subtitle_open and not bookmarks.opened and not _failure_open and not has_pointer_capture() and not has_expanded_library()
 
+func _finish_mr_drag() -> void:
+	var committed_level := _mr_preview
+	if not _mr_hand.is_empty():
+		var hand := _mr_hand
+		_mr_hand = ""
+		_restore_after_adjustment()
+		(func(): setting_requested.emit("passthrough_level", committed_level)).call_deferred()
+
+func _set_mr_at(y: float) -> void:
+	var frac := clampf((y - MR_RAIL_CENTER_Y) / MR_RAIL_SIZE.y + 0.5, 0.0, 1.0)
+	var previous := _mr_preview
+	_mr_preview = snappedf(frac, 0.01)
+	if is_equal_approx(_mr_preview, previous): return
+	passthrough_level_preview.emit(_mr_preview)
+	_refresh_mr()
+
+func _refresh_mr() -> void:
+	if _mr_knob == null or not is_instance_valid(_mr_knob): return
+	var centre := Vector2(-0.42, MR_RAIL_CENTER_Y)
+	var fill_h := MR_RAIL_SIZE.y * _mr_preview
+	_mr_knob.position = Vector3(centre.x, centre.y - MR_RAIL_SIZE.y * 0.5 + fill_h, 0.034)
+	_mr_fill.mesh.size = Vector2(0.012, maxf(0.001, fill_h))
+	_mr_fill.position = Vector3(centre.x, centre.y - MR_RAIL_SIZE.y * 0.5 + fill_h * 0.5, 0.033)
+	_mr_fill.material_override.set_shader_parameter("surface_size", _mr_fill.mesh.size)
+	_mr_label.text = "%d%%" % roundi(_mr_preview * 100.0)
+
+func _draw_mr_opacity_rail(centre: Vector2) -> void:
+	var before := get_children()
+	var rail_centre := Vector2(centre.x, MR_RAIL_CENTER_Y)
+	var bottom := rail_centre.y - MR_RAIL_SIZE.y * 0.5
+	var top := rail_centre.y + MR_RAIL_SIZE.y * 0.5
+	var panel_top := top + 0.115
+	var panel := _quad(Vector2(MR_RAIL_SIZE.x + 0.02, panel_top - bottom), Vector3(centre.x, (panel_top + bottom) * 0.5, 0.001), Color(PANEL, 1.0), 10)
+	panel.material_override.set_shader_parameter("corner_radius", 0.05)
+	add_child(panel); _decorations.append(panel); _block_rays(panel, panel.mesh.size, 0.04)
+	var track := _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, rail_centre.y, 0.024), UiTheme.color("track"), 14)
+	add_child(track); _decorations.append(track)
+	_button(MR_OPACITY_RAIL, "", rail_centre, MR_RAIL_SIZE, true)
+	_buttons.back().base_color = Color(TILE, 0)
+	_buttons.back().node.material_override.set_shader_parameter("surface_color", Color(TILE, 0))
+	_mr_fill = _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, bottom, 0.033), ACCENT, 15)
+	add_child(_mr_fill); _decorations.append(_mr_fill)
+	_mr_knob = _quad(Vector2.ONE * 0.03, Vector3(centre.x, bottom, 0.034), UiTheme.color("knob"), 17)
+	_style_slider_marker(_mr_knob)
+	_mr_knob.material_override.set_shader_parameter("corner_radius", 0.015)
+	add_child(_mr_knob); _decorations.append(_mr_knob)
+	_mr_label = _label("", Vector3(centre.x, top + 0.038, 0.034), 16)
+	_round(MR_OPACITY_RESET, "refresh", Vector2(centre.x, top + 0.092), 0.05, true, false, I18n.t("Reset to 100%"))
+	_refresh_mr()
+	_raise_quick_popup(before)
+
 func _finish_depth_drag() -> void:
 	if not _depth_hand.is_empty():
 		_depth_hand = ""
@@ -780,6 +843,8 @@ func _finish_depth_drag() -> void:
 func _close_depth_slider() -> void:
 	_finish_depth_drag()
 	_depth_open = false
+	_finish_mr_drag()
+	_mr_open = false
 
 ## Pop controls above the transport before the owning app hides the transport itself.
 func navigate_back() -> bool:
@@ -1435,6 +1500,12 @@ func _draw_bar() -> void:
 
 func _draw_bar_shortcuts(show_bookmarks: bool) -> void:
 	# Floating actions above the bar.
+	if not _state.get("mr_passthrough_active", false): _mr_open = false; _mr_hand = ""
+	if _state.get("mr_passthrough_active", false):
+		if not _mr_open: _mr_preview = float(_state.get("passthrough_level", 1.0))
+		_round(MR_OPACITY, "adjust", Vector2(-0.42, 0.215), 0.08, true, _mr_open, I18n.t("MR opacity"))
+		if _mr_open: _buttons.back().base_color = SELECTED
+		if _mr_open: _draw_mr_opacity_rail(Vector2(-0.42, 0.215))
 	_round(PIP, "pip", Vector2(_pip_button_x(), 0.215), 0.08, bool(_state.get("has_video", false)) and bool(_state.get("pip_available", true)), int(_state.get("pip_count", 0)) > 0,
 		I18n.t("Finish recording to open picture in picture" if not _state.get("pip_available", true) and _state.get("capture", {}).get("recording", false) else "Picture in picture"))
 	if _pip_open:
@@ -2651,6 +2722,12 @@ func press_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: b
 		_adjust_pressed_ms = Time.get_ticks_msec(); _adjust_seen_ms = _adjust_pressed_ms; _adjust_keep_menu = false
 		_set_depth_at(_input_point(hit).y)
 		return true
+	if not hit.is_empty() and int(hit.target) == MR_OPACITY_RAIL:
+		if not _mr_hand.is_empty() and _mr_hand != hand: return false
+		_mr_hand = hand
+		_adjust_pressed_ms = Time.get_ticks_msec(); _adjust_seen_ms = _adjust_pressed_ms; _adjust_keep_menu = false
+		_set_mr_at(_input_point(hit).y)
+		return true
 	if not hit.is_empty() and int(hit.target) == VOLUME:
 		# The press sets the level; holding the trigger drags it (update_pointer).
 		if not _volume_hand.is_empty() and _volume_hand != hand: return false
@@ -2675,6 +2752,7 @@ func cancel_for_hand_lock(hand: String) -> void:
 		_choice_hold.clear(); _restore_after_adjustment()
 	if _nudge.get("hand", "") == hand: _nudge.clear()
 	if _depth_hand == hand: _depth_hand = ""; _restore_after_adjustment()
+	if _mr_hand == hand: _mr_hand = ""; _restore_after_adjustment()
 	cancel_pointer(hand)
 
 func cancel_pointer(hand: String) -> void:
@@ -2683,6 +2761,7 @@ func cancel_pointer(hand: String) -> void:
 	if _icon_tap.get("hand") == hand: _icon_tap.clear()
 	choices.cancel(hand)
 	if bookmarks.capture.get("hand", "") == hand: bookmarks.cancel()
+	if hand == _mr_hand: _mr_hand = ""
 	if hand == _seek_hand:
 		_seek_hand = ""
 		_seek_preview = -1
@@ -2695,6 +2774,12 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 	super(hand, origin, direction, tracked and not on_library)
 	pip_controls.update()
 	if has_expanded_library(): expanded_library.update_pointer(hand, origin, direction, tracked and on_library)
+	if _mr_hand == hand:
+		if not tracked or not visible:
+			_finish_mr_drag()
+		else:
+			var mr_point: Variant = project_pointer(origin, direction, Transform3D.IDENTITY, true)
+			if mr_point != null: _set_mr_at(float(mr_point.y))
 	if _track_drag.get("hand") == hand:
 		if not tracked or not visible or _track_drag.source != str(_state.get("source_uri", "")): _track_drag.clear()
 		else:
@@ -2735,6 +2820,14 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 			var adjust_point: Variant = _plane_point(origin, direction, _adjust_target)
 			if adjust_point != null: _set_adjustment_at(float(adjust_point.x))
 			_sync_adjust_clear()
+	if hand == _mr_hand:
+		if not visible or not tracked or not _mr_open or not _state.get("mr_passthrough_active", false):
+			_finish_mr_drag()
+		else:
+			_adjust_seen_ms = Time.get_ticks_msec()
+			var mr_point: Variant = _plane_point(origin, direction, MR_OPACITY_RAIL)
+			if mr_point != null: _set_mr_at(float(mr_point.y))
+			_sync_adjust_clear()
 	if hand == _depth_hand:
 		if not visible or not tracked or not _depth_open or not _can_depth():
 			_finish_depth_drag()
@@ -2750,6 +2843,9 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 		_set_volume_at(float(point.y))
 
 func release_pointer(hand: String, _origin: Vector3, _direction: Vector3, _tracked: bool) -> void:
+	if _mr_hand == hand:
+		_finish_mr_drag()
+		return
 	_release_footer(hand, _origin, _direction, _tracked)
 	if _nudge.get("hand", "") == hand: _end_nudge()
 	if _choice_hold.get("hand", "") == hand:
@@ -2784,7 +2880,7 @@ func _bar_key() -> String:
 
 func _bar_content_key() -> String:
 	return str([_state.get("danmaku", {}), _state.get("hand_lock_available", false), _state.get("subtitle_encoding_row", {}), _state.get("audio_play_during_video", false), _state.get("audio_current", ""), _state.get("audio_title", ""), _state.get("audio_paused", true), _state.get("audio_active", false),
-		_state.get("narration_voice_kind", "preset"), _state.get("narration_custom_voice", ""), _state.get("narration_personal_voices", []), _state.get("narration_voice_warning", ""), _state.get("narration_preview_status", ""), _state.get("narration_clone_state", {}).get("revision", 0)]) + _base_bar_key()
+		_state.get("narration_voice_kind", "preset"), _state.get("narration_custom_voice", ""), _state.get("narration_personal_voices", []), _state.get("narration_voice_warning", ""), _state.get("narration_preview_status", ""), _state.get("narration_clone_state", {}).get("revision", 0)]) + _base_bar_key() + str([_mr_open, _state.get("mr_passthrough_active", false)])
 
 func _base_bar_key() -> String:
 	return str([_state.get("listening_pack_action"), _state.get("listening_pack_code"), _state.get("listening_packs"), _state.get("listening_cast"), _state.get("listening_model"), _state.get("listening_model_available"), _state.get("listening_model_installed"), _state.get("listening_model_action"), _state.get("listening_model_progress")]) + str([_state.get("reuse_last_mode", false), _state.get("chroma_requested", false), _state.get("chroma_available", false), _state.get("chroma_recording_blocked", false), _state.get("chroma_preset", "green"), _state.get("subtitle_task", {}), _state.get("subtitle_task_mode"), _state.get("listening_cache_complete"), _state.get("listening_translation_complete")]) + str([_state.get("listening_visible", _state.get("listening_available", false)), _state.get("listening_unavailable_hint", ""), _state.get("listening_available", false), _state.get("listening_enabled", false), _state.get("listening_source", "ja"), _state.get("listening_auto_start", "off"), _state.get("listening_translation_only", true), _state.get("listening_target", ""), _state.get("listening_lead", 12), _state.get("listening_state", "off")]) + str([_state.get("cast", {}), cast_state]) + str([_state.get("screen_scene_locked", false), _state.get("cinema_lights", "auto")]) + _capture_key() + str([_state.get("pip_slots", []), _state.get("pip_count", 0), _state.get("pip_available", true), int(_state.get("audio_whisper", 0)) > 0, _state.get("whisper_error", ""), _state.get("audio_session", 0), _state.get("volume_writable", true), _state.get("whisper_available", false), _state.get("clone_voice", false), _state.get("geometry", 0), _state.get("has_video", false),
@@ -3442,7 +3538,7 @@ func _settings_key() -> String:
 	return str([_state.get("cast", {}), _state.get("disc_menu_session", false)]) + str([_state.get("source_uri", ""), _state.get("has_video", false),
 		_state.get("portrait_requested", false), _state.get("flat_passthrough_requested", false), _state.get("portrait_auto", true), _state.get("portrait_enhanced", false),
 		_state.get("playback_mode", "single"), _state.get("seek_mode", "speed"), _state.get("hdr_to_sdr", HdrToSdr.ON), _state.get("depth_render", "stretch"), _state.get("depth_edge_steady", DepthEdgeSteady.DEFAULT), _state.get("depth_edge_fade", DepthEdgeFade.DEFAULT), _state.get(DepthMotion.KEY, DepthMotion.DEFAULT), _state.get(DepthFullSize.KEY, DepthFullSize.DEFAULT), DepthFullSize.applies(_state.get("media_format")), _state.get(DepthBackend.KEY, DepthBackend.GPU), _state.get("depth_text_protection", true), _state.get("stereo", false), _state.get("geometry", 0),
-		_state.get("show_status_info", true), _state.get("show_fps", false), _state.get("alpha_keep_background", false), _state.get("viewing_eye", 0), _state.get("swap_eyes", false), _state.get("stereo_focus_mode", 0), _state.get("subtitle_follow_view", false),
+		_state.get("show_status_info", true), _state.get("show_fps", false), _state.get("alpha_keep_background", false), _state.get("mr_passthrough_active", false), _state.get("passthrough_level", 1.0), _state.get("viewing_eye", 0), _state.get("swap_eyes", false), _state.get("stereo_focus_mode", 0), _state.get("subtitle_follow_view", false),
 		_state.get("spatial_metadata", {}), _state.get("spatial_auto_disparity", true),
 		_state.get("immersive_adjustment_gauges", true), _state.get("immersive_alignment_hand", "right_hand"), _state.get("space_lock", false), _state.get("video_auto_3d", false),
 		_state.get("screen_edit_locked", false), _state.get("screen_default_locked", false), _state.get("screen_cinema", false), _state.get("screen_scene_locked", false), _state.get("screen_scene_curve", true), _state.get("cinema_lights", "auto"),
@@ -3700,7 +3796,18 @@ func _activate(target: int) -> void:
 		if not was_open: _open_picture_controls()
 		else: refresh()
 		return
+	if target == MR_OPACITY:
+		_mr_open = not _mr_open
+		_pip_open = false; _depth_open = false
+		refresh()
+		return
+	if target == MR_OPACITY_RESET:
+		_mr_preview = 1.0
+		_refresh_mr()
+		(func(): setting_requested.emit("passthrough_level", 1.0)).call_deferred()
+		return
 	if target == PIP:
+		_mr_open = false
 		if not _state.get("has_video", false) or not _state.get("pip_available", true): return
 		var opened := _pip_open
 		_reset_navigation(); _pip_open = not opened; refresh(); return
@@ -4315,6 +4422,9 @@ func _apply_held_choice() -> void:
 
 ## What a hold keeps on show, with its hand; empty while nothing held clears the menu.
 func _menu_hold() -> Dictionary:
+	if not _mr_hand.is_empty():
+		var mr_rail := get_children().filter(func(node): return is_instance_valid(node) and absf(node.position.x + 0.42) < 0.06 and node.position.y > 0.3)
+		return {"hand": _mr_hand, "keep": mr_rail} if _mr_open and not mr_rail.is_empty() else {}
 	if not _depth_hand.is_empty():
 		var rail := _depth_rail_nodes.filter(func(node): return is_instance_valid(node))
 		return {"hand": _depth_hand, "keep": rail} if _depth_open and not rail.is_empty() else {}

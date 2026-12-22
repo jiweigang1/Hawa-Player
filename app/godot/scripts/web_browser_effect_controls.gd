@@ -11,6 +11,10 @@ const KEYBOARD := 986026
 const VIDEO_FOCUS := 986034
 const PICTURE := 986035
 const HAND_LOCK := 986036
+const MR_OPACITY := 986037
+const MR_OPACITY_RAIL := 986038
+const MR_OPACITY_RESET := 986039
+const MR_SLIDER_X := 0.375
 const HandLockIndicator := preload("res://scripts/hand_lock_indicator.gd")
 const SLIDER_X := 0.225
 const ENTER_MS := 120
@@ -42,6 +46,15 @@ var busy_ring: MeshInstance3D
 var matte_ring: MeshInstance3D
 var hand_lock_ring: MeshInstance3D
 var strength_open := false
+var mr_open := false
+var _rail_is_mr := false
+var mr_visible := false
+var mr_level := 1.0
+var _mr_preview := 1.0
+var _mr_knob: MeshInstance3D
+var _mr_fill: MeshInstance3D
+var _mr_value_label: Label3D
+var _mr_rail_nodes: Array[Node3D] = []
 var global_footer := false
 var _last_effect_error := ""
 ## A held strength rail clears the footer and the open popup down to the rail, as the player's does.
@@ -165,7 +178,8 @@ func observe_ray(hand: String, origin: Vector3, direction: Vector3, tracked: boo
 		# A hidden bar dragged across the film cannot be woken by watching or clicking the film.
 		if point != null and (not cinema or visible or not on_page):
 			near = near or reveal_bounds().has_point(Vector2(point.x,point.y))
-			if host.depth.enabled and strength_open: near = near or strength_bounds().has_point(Vector2(point.x,point.y))
+			if mr_open: near = near or mr_bounds().has_point(Vector2(point.x,point.y))
+			if host.depth.enabled and strength_open and not mr_open: near = near or strength_bounds().has_point(Vector2(point.x,point.y))
 	if cinema and near and (host.grip_capture.has("web_projection") or host.browser.hand == hand or not host.projection_hit(origin, direction).is_empty()):
 		near = false
 		below_screen = false
@@ -184,7 +198,7 @@ func observe_ray(hand: String, origin: Vector3, direction: Vector3, tracked: boo
 	_update_highlights()
 
 func reveal_bounds() -> Rect2:
-	var bounds := Rect2(-0.455,-0.065,1.06,0.13)
+	var bounds := Rect2(-0.455,-0.065,1.21 if mr_visible else 1.06,0.13)
 	if hand_lock_shown(): bounds = bounds.grow_side(SIDE_LEFT,0.15)
 	if not global_footer: return bounds
 	# Derive the width from shared controls, including disabled scene actions.
@@ -262,12 +276,19 @@ func _draw() -> void:
 	elif host.video_missing():
 		_label(I18n.t("No video found"), Vector3(0,0.095,0.006), 14).modulate = UiTheme.color("browser_error")
 	var keyboard_shown: bool = host.browser.keyboard_visible(host.window_id)
-	_button(KEYBOARD,"",Vector2(0.375,0),Vector2.ONE*0.12,true,"keyboard_hide" if keyboard_shown else "keyboard",keyboard_shown)
+	_button(KEYBOARD,"",Vector2(0.375 + (0.15 if mr_visible else 0.0),0),Vector2.ONE*0.12,true,"keyboard_hide" if keyboard_shown else "keyboard",keyboard_shown)
 	_tips[KEYBOARD] = I18n.t("Close keyboard" if keyboard_shown else "Show keyboard")
-	_button(PICTURE,"",Vector2(0.525,0),Vector2.ONE*0.12,true,"quality",host.picture_settings or host.browser.picture_quality)
+	_button(PICTURE,"",Vector2(0.525 + (0.15 if mr_visible else 0.0),0),Vector2.ONE*0.12,true,"quality",host.picture_settings or host.browser.picture_quality)
 	_tips[PICTURE] = I18n.t("Picture quality mode")
 	if global_footer: place_session_controls(GLOBAL_CENTRE)
-	if not host.depth.enabled or not strength_open: return
+	_rail_nodes.clear()
+	if mr_visible:
+		_button(MR_OPACITY,"",Vector2(MR_SLIDER_X,0),Vector2.ONE*0.12,true,"adjust",mr_open)
+		_tips[MR_OPACITY] = I18n.t("MR opacity")
+		if mr_open: _draw_mr_rail()
+	else:
+		mr_open = false
+	if not host.depth.enabled or not strength_open or mr_open: return
 	var before := get_children()
 	var top := RAIL.y + (BOOST_HEIGHT if boosted else 0.0)
 	var cap_y := top + 0.09
@@ -333,6 +354,59 @@ func _sync_rail_hold() -> void:
 			if not _rail_cleared.has(node): _rail_cleared.append(node)
 	if changed: composition_layout_changed.emit()
 
+func mr_bounds() -> Rect2:
+	return Rect2(Vector2(MR_SLIDER_X - 0.055, RAIL.x - 0.02), Vector2(0.11, RAIL.y - RAIL.x + 0.04))
+
+func _draw_mr_rail() -> void:
+	var before := get_children()
+	var bottom := RAIL.x
+	var top := RAIL.y
+	var middle := (RAIL.x + RAIL.y) * 0.5
+	var panel := _quad(Vector2(0.13, top + 0.115 - bottom),Vector3(MR_SLIDER_X,(top + 0.115 + bottom) * 0.5,0.001),Color(PANEL,1.0),10)
+	panel.material_override.set_shader_parameter("corner_radius",0.05)
+	add_child(panel); _decorations.append(panel); _block_rays(panel,panel.mesh.size,0.04)
+	_button(MR_OPACITY_RESET,"refresh",Vector2(MR_SLIDER_X,top + 0.09),Vector2.ONE * 0.05,true)
+	_tips[MR_OPACITY_RESET] = I18n.t("Reset to 100%")
+	_button(MR_OPACITY_RAIL,"",Vector2(MR_SLIDER_X,middle),Vector2(0.11,RAIL.y - RAIL.x + 0.04))
+	var btn: Dictionary = _buttons.back()
+	btn.base_color = Color(TILE,0); btn.node.material_override.set_shader_parameter("surface_color",btn.base_color)
+	var track := _quad(Vector2(0.012,RAIL.y - RAIL.x),Vector3(MR_SLIDER_X,middle,0.004),UiTheme.color("track"),14)
+	add_child(track); _decorations.append(track)
+	_mr_fill = _quad(Vector2(0.012,RAIL.y - RAIL.x),Vector3(MR_SLIDER_X,bottom,0.005),ACCENT,15)
+	add_child(_mr_fill); _decorations.append(_mr_fill)
+	_mr_knob = _quad(Vector2.ONE * 0.03,Vector3(MR_SLIDER_X,bottom,0.006),UiTheme.color("knob"),17)
+	_style_slider_marker(_mr_knob); _mr_knob.material_override.set_shader_parameter("corner_radius",0.015)
+	add_child(_mr_knob); _decorations.append(_mr_knob)
+	_mr_value_label = _label("",Vector3(MR_SLIDER_X,top + 0.035,0.006),16)
+	for child in get_children():
+		if child is Node3D and not before.has(child):
+			child.position.z += 0.02
+			_raise_rail(child)
+			_rail_nodes.append(child)
+	_refresh_mr()
+
+func _refresh_mr() -> void:
+	if _mr_knob == null or not is_instance_valid(_mr_knob): return
+	var fill_h := (RAIL.y - RAIL.x) * _mr_preview
+	_mr_knob.position.y = RAIL.x + fill_h
+	_mr_fill.mesh.size = Vector2(0.012,maxf(0.001,fill_h))
+	_mr_fill.position.y = RAIL.x + fill_h * 0.5
+	_mr_fill.material_override.set_shader_parameter("surface_size",_mr_fill.mesh.size)
+	_mr_value_label.text = "%d%%" % roundi(_mr_preview * 100.0)
+
+var _in_mr_preview := false
+
+func _set_mr_at(y: float) -> void:
+	if _in_mr_preview: return
+	var previous := _mr_preview
+	_mr_preview = snappedf(clampf((y - RAIL.x) / (RAIL.y - RAIL.x),0.0,1.0),0.01)
+	_refresh_mr()
+	if is_equal_approx(_mr_preview, previous): return
+	if host:
+		_in_mr_preview = true
+		host._preview_mr_level(_mr_preview)
+		_in_mr_preview = false
+
 func strength_bounds() -> Rect2:
 	var bottom := RAIL.x-0.095
 	var top := RAIL.y+(BOOST_HEIGHT if boosted else 0.0)+0.128
@@ -364,6 +438,18 @@ func _refresh_strength() -> void:
 		boost_fill.material_override.set_shader_parameter("surface_size",boost_fill.mesh.size)
 
 func _activate(target: int) -> void:
+	if target == MR_OPACITY:
+		mr_open = not mr_open
+		_rail_is_mr = false
+		strength_open = false
+		if mr_open: _mr_preview = mr_level
+		refresh()
+		return
+	if target == MR_OPACITY_RESET:
+		_mr_preview = 1.0
+		_refresh_mr()
+		if host: (func(): host._commit_mr_level(1.0)).call_deferred()
+		return
 	if target in [CHROME,FOCUS,VIDEO_FOCUS,MATTE,KEYBOARD,PICTURE]: host._activate(target)
 	elif target == HAND_LOCK: host.browser.hand_lock_requested.emit()
 	elif target == DEPTH:
@@ -383,6 +469,9 @@ func drag_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: bo
 	if not tracked: finish_drag(); return
 	var point: Variant = project_pointer(origin,direction,Transform3D.IDENTITY,false)
 	if point == null: return
+	if _rail_is_mr:
+		_set_mr_at(float(point.y))
+		return
 	var fraction: float = inverse_lerp(RAIL.x,RAIL.y,point.y)
 	host.depth.strength = host.depth.Strength.from_fraction(fraction)
 	if boosted and point.y>RAIL.y:
@@ -393,7 +482,8 @@ func drag_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: bo
 func press_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: bool) -> bool:
 	var hit := ray_hit(origin,direction) if tracked else {}
 	if hit.is_empty(): return false
-	if hit.target == STRENGTH:
+	if hit.target == STRENGTH or hit.target == MR_OPACITY_RAIL:
+		_rail_is_mr = hit.target == MR_OPACITY_RAIL
 		capture_hand = hand; _rail_pressed_ms = Time.get_ticks_msec(); drag_pointer(hand,origin,direction,tracked)
 	else:
 		hit.hand = hand
@@ -403,7 +493,12 @@ func finish_drag() -> void:
 	if capture_hand.is_empty(): return
 	capture_hand = ""
 	_sync_rail_hold()
-	if host: host._depth_changed("strength",host.depth.strength*100.0)
+	if host:
+		if _rail_is_mr:
+			var committed_level := _mr_preview
+			(func(): host._commit_mr_level(committed_level)).call_deferred()
+		else: host._depth_changed("strength",host.depth.strength*100.0)
+	_rail_is_mr = false
 func release_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: bool) -> void:
 	_release_footer(hand, origin, direction, tracked)
 	if capture_hand == hand: drag_pointer(hand,origin,direction,tracked); finish_drag()

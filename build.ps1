@@ -55,6 +55,7 @@ Write-Host "Toolchain: $ToolRoot"
 Write-Host "Godot:     $GodotExe"
 Write-Host "Logs:      $logDir"
 
+try {
 if (-not $SkipBuild) {
     $bpArgs = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass',
@@ -86,3 +87,6 @@ $elapsed = [math]::Round($totalWatch.Elapsed.TotalMinutes, 1)
 Write-Host ""
 Write-Host "BUILD SUCCEEDED: $apkPath ($sizeMb MiB, $elapsed min)"
 Write-Output "Install to Quest 3: ./publish.ps1"
+} finally {
+    Write-Host ("BUILD FINISHED in {0:hh\:mm\:ss}" -f $totalWatch.Elapsed)
+}

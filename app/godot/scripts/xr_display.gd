@@ -33,8 +33,11 @@ var pc_layer := false
 ## The reading mode's pages lie on layers beneath the eye buffer too.
 var book_layers := false
 var backdrop: MeshInstance3D
+var dim_backdrop: MeshInstance3D
 var _panorama_backdrop: ShaderMaterial
 var _spatial_backdrop: ShaderMaterial
+var _dim_material: ShaderMaterial
+var passthrough_level := 1.0
 const BACKDROP_RADIUS := 900.0
 
 ## parent: the XR camera, so the backdrop sphere stays centred on the eyes.
@@ -52,6 +55,17 @@ func attach_backdrop(parent: Node3D) -> void:
 	set_backdrop_last(true)
 	backdrop.visible = false
 	parent.add_child(backdrop)
+	# Black veil over the real-world camera: shares the sphere mesh and draws first in the
+	# transparent pass so transparent video quads and UI blend over it untouched.
+	dim_backdrop = MeshInstance3D.new()
+	dim_backdrop.mesh = sphere
+	_dim_material = ShaderMaterial.new()
+	_dim_material.shader = preload("res://shaders/passthrough_dim.gdshader")
+	dim_backdrop.material_override = _dim_material
+	dim_backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dim_backdrop.sorting_offset = 1.0e7
+	dim_backdrop.visible = false
+	parent.add_child(dim_backdrop)
 
 ## GLES3 sorts opaque draws by a coarse depth from the eyes to each object's centre. This sphere is
 ## centred on the eyes, so it came first: every eye pixel ran the sky shader (the beach's clouds and
@@ -70,6 +84,7 @@ func set_render_fraction(fraction: float) -> void:
 ## Debug A/B only (perf_tune backdrop_hidden): no render layer, so no camera draws the sphere.
 func set_backdrop_hidden(hidden: bool) -> void:
 	if backdrop: backdrop.layers = 0 if hidden else 1
+	if dim_backdrop: dim_backdrop.layers = 0 if hidden else 1
 
 func set_video_layer(active: bool) -> void:
 	if active == video_layer: return
@@ -204,8 +219,8 @@ func _apply_requested_mode() -> bool:
 			DiagnosticLog.record("display_mode_rejected", {"requested": requested_passthrough, "reason": error_code})
 			status_changed.emit()
 			return false
-	_set_background(requested_passthrough)
 	applied_passthrough = requested_passthrough
+	_set_background(requested_passthrough)
 	error_code = ""
 	DiagnosticLog.record("display_mode_applied", {"passthrough": applied_passthrough, "session": session_state})
 	status_changed.emit()
@@ -220,10 +235,27 @@ func set_keep_scenery(enabled: bool) -> void:
 	keep_scenery = enabled
 	if environment: _set_background(applied_passthrough)
 
+## Real MR camera passthrough is active (not a virtual scenery underlay or desktop preview).
+func mr_passthrough_active() -> bool:
+	return applied_passthrough and not keep_scenery and not preview
+
+## 1.0 shows the camera unchanged; 0.0 replaces the camera outside the video with solid black.
+func set_passthrough_level(value: float) -> void:
+	if not is_finite(value): return
+	var clamped := clampf(value, 0.0, 1.0)
+	if is_equal_approx(clamped, passthrough_level): return
+	passthrough_level = clamped
+	if environment: _set_background(applied_passthrough)
+
 func _set_background(transparent: bool) -> void:
 	# Browser pages and PC desktops can remain underlays with every menu hidden.
 	var layer := (video_layer or menu_layers or browser_layer or pc_layer or book_layers) and not preview
 	var keep := transparent and keep_scenery and backdrop != null
+	var blackness := 1.0 - passthrough_level
+	var dim := transparent and not keep_scenery and not preview and blackness > 0.001
+	if dim_backdrop:
+		dim_backdrop.visible = dim
+		if dim: _dim_material.set_shader_parameter("blackness", blackness)
 	viewport.transparent_bg = transparent or layer
 	environment.sky = null if transparent or layer else scenery
 	environment.sky_rotation = scenery_rotation

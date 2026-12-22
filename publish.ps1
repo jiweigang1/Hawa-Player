@@ -11,6 +11,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$totalWatch = [Diagnostics.Stopwatch]::StartNew()
+try {
 $workspace = $PSScriptRoot
 $package = 'com.wapok.thru3d'
 $adb = Join-Path $ToolRoot 'android-sdk/platform-tools/adb.exe'
@@ -144,4 +146,7 @@ if ($LaunchOnly) {
     Write-Output "LAUNCH SUCCEEDED: $package -> $Serial"
 } else {
     Write-Output "PUBLISH SUCCEEDED: $ApkPath -> $Serial"
+}
+} finally {
+    Write-Host ("PUBLISH FINISHED in {0:hh\:mm\:ss}" -f $totalWatch.Elapsed)
 }

@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1000" width="1440" height="1000" font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+  <defs>
+    <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2B1055"/><stop offset="45%" stop-color="#7597DE"/><stop offset="75%" stop-color="#FF9A8B"/><stop offset="100%" stop-color="#FF6A88"/></linearGradient>
+    <linearGradient id="mtn1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5B4B8A"/><stop offset="100%" stop-color="#241A3D"/></linearGradient>
+    <linearGradient id="mintTrack" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#8AEDC4"/><stop offset="100%" stop-color="#70DFB6"/></linearGradient>
+    <linearGradient id="mintVert" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stop-color="#70DFB6"/><stop offset="100%" stop-color="#8AEDC4"/></linearGradient>
+  </defs>
+  <rect width="1440" height="1000" fill="#0B0E13"/>
+  <text x="40" y="42" font-size="24" font-weight="700" fill="#EDF2FA">MR 透明度 · 快捷按钮与滑块 UI 设计稿</text>
+  <text x="40" y="68" font-size="14" fill="#8F9EB0">按钮仅在 MR 透视模式下显示，点击弹出竖向滑块（0% ~ 100%）｜ 本地：画中画左侧 ｜ 网页：2D 转 3D 右侧</text>
+
+  <!-- 1. Local Player Bottom Bar -->
+  <text x="40" y="104" font-size="16" font-weight="600" fill="#8AEDC4">① 本地视频播放模式：画中画（PIP）按钮左侧</text>
+  <g transform="translate(40, 120)">
+    <rect width="720" height="440" rx="18" fill="#111318" stroke="#2B333D"/>
+    <text x="24" y="34" font-size="15" font-weight="600" fill="#EDF2FA">播放器底部快捷栏（y = 0.215 m）</text>
+    <text x="24" y="56" font-size="12" fill="#8F9EB0">非 MR 透视模式下，“MR 透明度”按钮自动隐藏，画中画仍为最左按钮</text>
+
+    <!-- Floating video hint -->
+    <rect x="140" y="76" width="440" height="130" rx="10" fill="#0D1520"/>
+    <rect x="140" y="76" width="440" height="130" rx="10" fill="url(#sunset)" opacity="0.85"/>
+    <path d="M140 170 L250 112 L360 176 L480 108 L580 152 L580 206 L140 206 Z" fill="url(#mtn1)"/>
+
+    <!-- Vertical Rail above MR button (x=-0.42) -->
+    <g transform="translate(180, 60)">
+      <rect x="-32" y="0" width="64" height="206" rx="14" fill="#111318" stroke="#8AEDC4" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <rect x="-28" y="-14" width="56" height="18" rx="9" fill="#8AEDC4"/>
+      <text x="0" y="-1" font-size="10" font-weight="700" fill="#0C1A16" text-anchor="middle">新增滑块</text>
+      <text x="0" y="24" font-size="13" font-weight="700" fill="#EDF2FA" text-anchor="middle">60%</text>
+      <rect x="-3" y="36" width="6" height="120" rx="3" fill="#4D5966"/>
+      <rect x="-3" y="84" width="6" height="72" rx="3" fill="url(#mintVert)"/>
+      <circle cx="0" cy="84" r="9" fill="#FFFFFF"/>
+      <rect x="-22" y="166" width="44" height="22" rx="6" fill="#1B1F26"/>
+      <text x="0" y="181" font-size="11" fill="#8F9EB0" text-anchor="middle">↺ 100%</text>
+    </g>
+
+    <!-- Bottom Shortcut Bar -->
+    <rect x="28" y="312" width="664" height="76" rx="16" fill="#151920" stroke="#2B333D"/>
+    <!-- MR Opacity Button (left of PIP) -->
+    <g transform="translate(180, 350)">
+      <circle r="34" fill="#294F45" stroke="#8AEDC4" stroke-width="2"/>
+      <circle r="38" fill="none" stroke="#8AEDC4" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <text x="0" y="7" font-size="19" fill="#8AEDC4" text-anchor="middle">☀</text>
+      <text x="0" y="58" font-size="12" font-weight="600" fill="#8AEDC4" text-anchor="middle">MR 透明度</text>
+    </g>
+    <!-- PIP Button -->
+    <g transform="translate(296, 350)">
+      <circle r="32" fill="#1B1F26" stroke="#3A4552"/>
+      <rect x="-11" y="-9" width="22" height="18" rx="3" fill="none" stroke="#EDF2FA" stroke-width="2"/>
+      <rect x="1" y="1" width="10" height="7" fill="#8AEDC4"/>
+      <text x="0" y="56" font-size="12" fill="#8F9EB0" text-anchor="middle">画中画</text>
+    </g>
+    <!-- Other buttons -->
+    <g transform="translate(412, 350)">
+      <circle r="32" fill="#1B1F26" stroke="#3A4552"/><text x="0" y="7" font-size="20" fill="#EDF2FA" text-anchor="middle">✕</text><text x="0" y="56" font-size="12" fill="#8F9EB0" text-anchor="middle">关闭</text>
+    </g>
+    <g transform="translate(528, 350)">
+      <circle r="32" fill="#1B1F26" stroke="#3A4552"/><text x="0" y="7" font-size="20" fill="#EDF2FA" text-anchor="middle">▤</text><text x="0" y="56" font-size="12" fill="#8F9EB0" text-anchor="middle">媒体库</text>
+    </g>
+    <g transform="translate(644, 350)">
+      <circle r="32" fill="#1B1F26" stroke="#3A4552"/><text x="0" y="7" font-size="20" fill="#EDF2FA" text-anchor="middle">⊕</text><text x="0" y="56" font-size="12" fill="#8F9EB0" text-anchor="middle">回正</text>
+    </g>
+  </g>
+
+  <!-- Rules Box -->
+  <g transform="translate(800, 120)">
+    <rect width="600" height="440" rx="18" fill="#111318" stroke="#2B333D"/>
+    <text x="28" y="40" font-size="17" font-weight="700" fill="#EDF2FA">统一交互与显示规则</text>
+    <g font-size="14" fill="#C7D5E3">
+      <circle cx="34" cy="76" r="4" fill="#8AEDC4"/><text x="50" y="81">名称：MR 透明度（100% 全透视 ↔ 0% 纯黑背景）</text>
+      <circle cx="34" cy="112" r="4" fill="#8AEDC4"/><text x="50" y="117">显隐条件：仅 MR 透视模式下显示，其余模式隐藏</text>
+      <circle cx="34" cy="148" r="4" fill="#8AEDC4"/><text x="50" y="153">本地播放：画中画（PIP）按钮左侧，点击展开竖向滑块</text>
+      <circle cx="34" cy="184" r="4" fill="#8AEDC4"/><text x="50" y="189">网页播放：2D 转 3D 按钮右侧，点击展开竖向滑块</text>
+      <circle cx="34" cy="220" r="4" fill="#8AEDC4"/><text x="50" y="225">互斥收起：展开 MR 滑块时收起 3D 强度 / 画中画面板</text>
+      <circle cx="34" cy="256" r="4" fill="#8AEDC4"/><text x="50" y="261">滑块规格：0.16 × 0.40 m，顶部百分比，底部 ↺ 100%</text>
+    </g>
+    <rect x="24" y="290" width="552" height="124" rx="12" fill="#1B1F26"/>
+    <text x="42" y="320" font-size="13" font-weight="600" fill="#8AEDC4">为什么两个入口都放快捷栏？</text>
+    <text x="42" y="348" font-size="13" fill="#C7D5E3">• 播放视频时无需进入多层设置菜单，抬手即可调节环境亮度</text>
+    <text x="42" y="374" font-size="13" fill="#C7D5E3">• 两端共用同一套竖向滑块组件与拖拽预览/松手保存逻辑</text>
+    <text x="42" y="400" font-size="13" fill="#C7D5E3">• 不影响非透视用户：非 MR 模式下按钮完全隐藏，界面零变化</text>
+  </g>
+
+  <!-- 2. VR Temporary Passthrough Panel -->
+  <text x="40" y="602" font-size="16" font-weight="600" fill="#8AEDC4">② VR 沉浸视频 · 临时透视头动面板</text>
+  <g transform="translate(40, 618)">
+    <rect width="680" height="340" rx="18" fill="#111318" stroke="#2B333D"/>
+    <rect x="40" y="28" width="600" height="282" rx="16" fill="#05070B" fill-opacity="0.92" stroke="#2B333D"/>
+    <text x="64" y="62" font-size="16" font-weight="600" fill="#EDF2FA">临时透视中</text>
+    <text x="616" y="62" font-size="12" fill="#8F9EB0" text-anchor="end">头动跟随 · 不遮挡视频中心</text>
+
+    <rect x="64" y="82" width="552" height="108" rx="12" fill="#1B1F26" stroke="#8AEDC4" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="84" y="114" font-size="14" font-weight="600" fill="#EDF2FA">MR 透明度</text>
+    <rect x="84" y="142" width="424" height="6" rx="3" fill="#4D5966"/>
+    <rect x="84" y="142" width="254" height="6" rx="3" fill="url(#mintTrack)"/>
+    <circle cx="338" cy="145" r="10" fill="#FFFFFF"/>
+    <text x="564" y="151" font-size="15" font-weight="600" fill="#EDF2FA" text-anchor="end">60%</text>
+    <text x="596" y="151" font-size="17" fill="#8F9EB0" text-anchor="middle">↺</text>
+    <text x="84" y="176" font-size="12" fill="#8F9EB0">沉浸视频无底部快捷栏，保留头动面板滑条以便直接调节</text>
+
+    <rect x="200" y="214" width="280" height="64" rx="12" fill="#1B1F26" stroke="#3A4552"/>
+    <text x="340" y="252" font-size="15" font-weight="600" fill="#EDF2FA" text-anchor="middle">退出临时透视</text>
+  </g>
+
+  <!-- 3. Web Browser Quick Bar -->
+  <text x="760" y="602" font-size="16" font-weight="600" fill="#8AEDC4">③ 网页浏览器视频：2D 转 3D 按钮右侧</text>
+  <g transform="translate(760, 618)">
+    <rect width="640" height="340" rx="18" fill="#111318" stroke="#2B333D"/>
+    <text x="24" y="32" font-size="14" font-weight="600" fill="#EDF2FA">点击 3D 右侧的“MR 透明度”按钮 → 正上方弹出竖向滑块</text>
+
+    <rect x="40" y="50" width="560" height="120" rx="10" fill="url(#sunset)" opacity="0.85"/>
+    <path d="M40 140 L160 92 L270 150 L400 88 L520 145 L600 118 L600 170 L40 170 Z" fill="url(#mtn1)"/>
+    <text x="320" y="66" font-size="11" fill="#FFFFFF" text-anchor="middle" opacity="0.85">网页视频画面</text>
+
+    <!-- Vertical Rail above MR button (right of 3D) -->
+    <g transform="translate(398, 44)">
+      <rect x="-34" y="-4" width="68" height="192" rx="14" fill="#111318" stroke="#2B333D"/>
+      <text x="0" y="20" font-size="13" font-weight="700" fill="#EDF2FA" text-anchor="middle">80%</text>
+      <rect x="-3" y="32" width="6" height="118" rx="3" fill="#4D5966"/>
+      <rect x="-3" y="56" width="6" height="94" rx="3" fill="url(#mintVert)"/>
+      <circle cx="0" cy="56" r="9" fill="#FFFFFF"/>
+      <rect x="-22" y="160" width="44" height="22" rx="6" fill="#1B1F26"/>
+      <text x="0" y="175" font-size="11" fill="#8F9EB0" text-anchor="middle">↺ 100%</text>
+    </g>
+
+    <rect x="36" y="252" width="568" height="64" rx="14" fill="#111318" stroke="#2B333D"/>
+    <g transform="translate(46, 264)">
+      <rect width="52" height="40" rx="8" fill="#1B1F26"/><text x="26" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">▣</text>
+      <rect x="64" width="52" height="40" rx="8" fill="#1B1F26"/><text x="90" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">◎</text>
+      <rect x="128" width="52" height="40" rx="8" fill="#1B1F26"/><text x="154" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">⌗</text>
+      <rect x="192" width="52" height="40" rx="8" fill="#1B1F26"/><text x="218" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">◉</text>
+      <rect x="256" width="52" height="40" rx="8" fill="#1B1F26"/><text x="282" y="25" font-size="14" font-weight="700" fill="#EDF2FA" text-anchor="middle">3D</text>
+      <!-- NEW MR OPACITY button right of 3D -->
+      <rect x="318" y="-2" width="56" height="44" rx="9" fill="#294F45" stroke="#8AEDC4" stroke-width="2"/>
+      <text x="346" y="26" font-size="18" fill="#8AEDC4" text-anchor="middle">☀</text>
+      <rect x="384" width="52" height="40" rx="8" fill="#1B1F26"/><text x="410" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">⌨</text>
+      <rect x="448" width="52" height="40" rx="8" fill="#1B1F26"/><text x="474" y="25" font-size="16" fill="#EDF2FA" text-anchor="middle">✦</text>
+    </g>
+    <rect x="396" y="306" width="84" height="18" rx="9" fill="#8AEDC4"/>
+    <text x="438" y="319" font-size="10" font-weight="700" fill="#0C1A16" text-anchor="middle">新增 MR 透明度</text>
+  </g>
+</svg>

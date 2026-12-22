@@ -1,6 +1,7 @@
 {
   "permissions": {
     "allow": [
+      "Bash(git:*)",
       "CodeMode",
       "View"
     ]
@@ -9,7 +10,7 @@
   "messageArchiving": true,
   "archiveThinking": true,
   "codemodePreferHands": true,
-  "codemodeShowCode": false,
+  "codemodeHandsExclusiveTools": true,
   "webServer": {
     "username": "admin",
     "passwordHash": "f5beeec9ff3ed5dc6bc5dc9548bb67a73067934b96a7a9ed0b14ee4d7b89338a",

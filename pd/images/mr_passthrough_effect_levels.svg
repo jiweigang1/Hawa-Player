@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 560" width="1440" height="560" font-family="system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7EC8F7"/><stop offset="100%" stop-color="#E3F3FF"/></linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#D9CFC2"/><stop offset="100%" stop-color="#C4B7A6"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#A8825E"/><stop offset="100%" stop-color="#7D5C3F"/></linearGradient>
+    <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2B1055"/><stop offset="45%" stop-color="#7597DE"/><stop offset="75%" stop-color="#FF9A8B"/><stop offset="100%" stop-color="#FF6A88"/></linearGradient>
+    <linearGradient id="mtn1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5B4B8A"/><stop offset="100%" stop-color="#241A3D"/></linearGradient>
+    <linearGradient id="mintTrack" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#8AEDC4"/><stop offset="100%" stop-color="#70DFB6"/></linearGradient>
+  </defs>
+  <rect width="1440" height="560" fill="#0B0E13"/>
+  <text x="40" y="42" font-size="24" font-weight="700" fill="#EDF2FA">MR 透视模式 · 背景透视程度效果对比</text>
+  <text x="40" y="68" font-size="14" fill="#8F9EB0">视频画面、字幕与 UI 亮度保持不变，仅视频窗口之外的现实环境按透视程度连续压暗</text>
+  
+    <g transform="translate(40, 92)">
+      <rect x="0" y="0" width="448" height="424" rx="16" fill="#111318" stroke="#2B333D"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#EDF2FA">100% · 全透视（默认）</text>
+      <text x="24" y="60" font-size="13" fill="#8F9EB0">blackness t = 0.00 ｜ 现实环境原样可见</text>
+      <svg x="20" y="76" width="408" height="310" viewBox="0 0 408 310" style="border-radius:10px; overflow:hidden;">
+        
+    <g id="scene100">
+      <!-- Wall & Floor -->
+      <rect x="0" y="0" width="408" height="215" fill="url(#wall)"/>
+      <rect x="0" y="215" width="408" height="95" fill="url(#floor)"/>
+      <rect x="0" y="212" width="408" height="5" fill="#B09E8B"/>
+      <!-- Window -->
+      <rect x="24" y="26" width="96" height="118" rx="4" fill="#F5F0E8"/>
+      <rect x="30" y="32" width="84" height="106" fill="url(#sky)"/>
+      <rect x="38" y="92" width="22" height="46" fill="#9BB8D3"/>
+      <rect x="66" y="74" width="28" height="64" fill="#8AA6C2"/>
+      <line x1="72" y1="32" x2="72" y2="138" stroke="#F5F0E8" stroke-width="4"/>
+      <line x1="30" y1="85" x2="114" y2="85" stroke="#F5F0E8" stroke-width="4"/>
+      <!-- Sunlight on floor -->
+      <polygon points="34,217 108,217 168,310 68,310" fill="#F7E7C6" opacity="0.35"/>
+      <!-- Picture frame -->
+      <rect x="330" y="38" width="54" height="68" rx="3" fill="#6E5846"/>
+      <rect x="336" y="44" width="42" height="56" fill="#EAE2D6"/>
+      <circle cx="357" cy="66" r="10" fill="#C97B63"/>
+      <path d="M336 100 L352 78 L366 92 L378 82 L378 100 Z" fill="#7B9E87"/>
+      <!-- Sofa -->
+      <rect x="26" y="176" width="130" height="48" rx="12" fill="#5B7C85"/>
+      <rect x="18" y="196" width="146" height="42" rx="10" fill="#6E929B"/>
+      <rect x="18" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="146" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="48" y="200" width="38" height="22" rx="5" fill="#D9A066"/>
+      <rect x="94" y="200" width="38" height="22" rx="5" fill="#E8E3D8"/>
+      <!-- Plant -->
+      <rect x="350" y="204" width="28" height="30" rx="4" fill="#B86B4B"/>
+      <path d="M364 206 C340 180 344 158 364 176 C380 152 392 174 364 206" fill="#4F7D5A"/>
+      <path d="M364 206 C360 172 374 152 378 178" fill="none" stroke="#3E6547" stroke-width="3"/>
+      <!-- Reality veil (dims ONLY the room, drawn BEFORE the video screen) -->
+      <rect x="0" y="0" width="408" height="310" fill="#000000" opacity="0"/>
+      <!-- Floating Video Screen (always full brightness) -->
+      <rect x="66" y="52" width="276" height="158" rx="6" fill="#000000" opacity="0.35" transform="translate(0,6)"/>
+      <g>
+        <rect x="66" y="52" width="276" height="158" rx="4" fill="url(#sunset)"/>
+        <circle cx="204" cy="132" r="24" fill="#FFE29A" opacity="0.95"/>
+        <path d="M66 172 L126 118 L176 162 L226 112 L290 166 L342 132 L342 210 L66 210 Z" fill="url(#mtn1)"/>
+        <path d="M66 186 L152 148 L222 190 L282 156 L342 184 L342 210 L66 210 Z" fill="#17122B"/>
+        <!-- Subtitle -->
+        <rect x="102" y="180" width="204" height="20" rx="4" fill="#000000" opacity="0.45"/>
+        <text x="204" y="195" text-anchor="middle" font-size="12" fill="#FFFFFF" font-weight="500">现实背景压暗，视频与字幕保持原亮度</text>
+      </g>
+      <!-- Reality HUD badge -->
+      <rect x="278" y="12" width="118" height="26" rx="13" fill="#111318" opacity="0.9"/>
+      <circle cx="294" cy="25" r="5" fill="#8AEDC4"/>
+      <text x="306" y="29" font-size="12" fill="#EDF2FA">现实亮度 100%</text>
+    </g>
+      </svg>
+      <!-- Mini slider readout -->
+      <rect x="44" y="410" width="360" height="4" rx="2" fill="#4D5966"/>
+      <rect x="44" y="410" width="360" height="4" rx="2" fill="url(#mintTrack)"/>
+      <circle cx="404" cy="412" r="8" fill="#FFFFFF"/>
+      <text x="24" y="412" font-size="12" fill="#8AEDC4" font-weight="600">0%</text>
+      <text x="414" y="412" font-size="12" fill="#8AEDC4" font-weight="600" text-anchor="end">100%</text>
+    </g>
+  
+    <g transform="translate(496, 92)">
+      <rect x="0" y="0" width="448" height="424" rx="16" fill="#111318" stroke="#2B333D"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#EDF2FA">50% · 半透视</text>
+      <text x="24" y="60" font-size="13" fill="#8F9EB0">blackness t = 0.50 ｜ 现实环境亮度减半，保留空间感知</text>
+      <svg x="20" y="76" width="408" height="310" viewBox="0 0 408 310" style="border-radius:10px; overflow:hidden;">
+        
+    <g id="scene50">
+      <!-- Wall & Floor -->
+      <rect x="0" y="0" width="408" height="215" fill="url(#wall)"/>
+      <rect x="0" y="215" width="408" height="95" fill="url(#floor)"/>
+      <rect x="0" y="212" width="408" height="5" fill="#B09E8B"/>
+      <!-- Window -->
+      <rect x="24" y="26" width="96" height="118" rx="4" fill="#F5F0E8"/>
+      <rect x="30" y="32" width="84" height="106" fill="url(#sky)"/>
+      <rect x="38" y="92" width="22" height="46" fill="#9BB8D3"/>
+      <rect x="66" y="74" width="28" height="64" fill="#8AA6C2"/>
+      <line x1="72" y1="32" x2="72" y2="138" stroke="#F5F0E8" stroke-width="4"/>
+      <line x1="30" y1="85" x2="114" y2="85" stroke="#F5F0E8" stroke-width="4"/>
+      <!-- Sunlight on floor -->
+      <polygon points="34,217 108,217 168,310 68,310" fill="#F7E7C6" opacity="0.35"/>
+      <!-- Picture frame -->
+      <rect x="330" y="38" width="54" height="68" rx="3" fill="#6E5846"/>
+      <rect x="336" y="44" width="42" height="56" fill="#EAE2D6"/>
+      <circle cx="357" cy="66" r="10" fill="#C97B63"/>
+      <path d="M336 100 L352 78 L366 92 L378 82 L378 100 Z" fill="#7B9E87"/>
+      <!-- Sofa -->
+      <rect x="26" y="176" width="130" height="48" rx="12" fill="#5B7C85"/>
+      <rect x="18" y="196" width="146" height="42" rx="10" fill="#6E929B"/>
+      <rect x="18" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="146" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="48" y="200" width="38" height="22" rx="5" fill="#D9A066"/>
+      <rect x="94" y="200" width="38" height="22" rx="5" fill="#E8E3D8"/>
+      <!-- Plant -->
+      <rect x="350" y="204" width="28" height="30" rx="4" fill="#B86B4B"/>
+      <path d="M364 206 C340 180 344 158 364 176 C380 152 392 174 364 206" fill="#4F7D5A"/>
+      <path d="M364 206 C360 172 374 152 378 178" fill="none" stroke="#3E6547" stroke-width="3"/>
+      <!-- Reality veil (dims ONLY the room, drawn BEFORE the video screen) -->
+      <rect x="0" y="0" width="408" height="310" fill="#000000" opacity="0.5"/>
+      <!-- Floating Video Screen (always full brightness) -->
+      <rect x="66" y="52" width="276" height="158" rx="6" fill="#000000" opacity="0.35" transform="translate(0,6)"/>
+      <g>
+        <rect x="66" y="52" width="276" height="158" rx="4" fill="url(#sunset)"/>
+        <circle cx="204" cy="132" r="24" fill="#FFE29A" opacity="0.95"/>
+        <path d="M66 172 L126 118 L176 162 L226 112 L290 166 L342 132 L342 210 L66 210 Z" fill="url(#mtn1)"/>
+        <path d="M66 186 L152 148 L222 190 L282 156 L342 184 L342 210 L66 210 Z" fill="#17122B"/>
+        <!-- Subtitle -->
+        <rect x="102" y="180" width="204" height="20" rx="4" fill="#000000" opacity="0.45"/>
+        <text x="204" y="195" text-anchor="middle" font-size="12" fill="#FFFFFF" font-weight="500">现实背景压暗，视频与字幕保持原亮度</text>
+      </g>
+      <!-- Reality HUD badge -->
+      <rect x="278" y="12" width="118" height="26" rx="13" fill="#111318" opacity="0.9"/>
+      <circle cx="294" cy="25" r="5" fill="#8AEDC4"/>
+      <text x="306" y="29" font-size="12" fill="#EDF2FA">现实亮度 50%</text>
+    </g>
+      </svg>
+      <!-- Mini slider readout -->
+      <rect x="44" y="410" width="360" height="4" rx="2" fill="#4D5966"/>
+      <rect x="44" y="410" width="180" height="4" rx="2" fill="url(#mintTrack)"/>
+      <circle cx="224" cy="412" r="8" fill="#FFFFFF"/>
+      <text x="24" y="412" font-size="12" fill="#8AEDC4" font-weight="600">0%</text>
+      <text x="414" y="412" font-size="12" fill="#8AEDC4" font-weight="600" text-anchor="end">100%</text>
+    </g>
+  
+    <g transform="translate(952, 92)">
+      <rect x="0" y="0" width="448" height="424" rx="16" fill="#111318" stroke="#2B333D"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#EDF2FA">0% · 纯黑背景</text>
+      <text x="24" y="60" font-size="13" fill="#8F9EB0">blackness t = 1.00 ｜ 现实环境完全遮挡，沉浸观影</text>
+      <svg x="20" y="76" width="408" height="310" viewBox="0 0 408 310" style="border-radius:10px; overflow:hidden;">
+        
+    <g id="scene0">
+      <!-- Wall & Floor -->
+      <rect x="0" y="0" width="408" height="215" fill="url(#wall)"/>
+      <rect x="0" y="215" width="408" height="95" fill="url(#floor)"/>
+      <rect x="0" y="212" width="408" height="5" fill="#B09E8B"/>
+      <!-- Window -->
+      <rect x="24" y="26" width="96" height="118" rx="4" fill="#F5F0E8"/>
+      <rect x="30" y="32" width="84" height="106" fill="url(#sky)"/>
+      <rect x="38" y="92" width="22" height="46" fill="#9BB8D3"/>
+      <rect x="66" y="74" width="28" height="64" fill="#8AA6C2"/>
+      <line x1="72" y1="32" x2="72" y2="138" stroke="#F5F0E8" stroke-width="4"/>
+      <line x1="30" y1="85" x2="114" y2="85" stroke="#F5F0E8" stroke-width="4"/>
+      <!-- Sunlight on floor -->
+      <polygon points="34,217 108,217 168,310 68,310" fill="#F7E7C6" opacity="0.35"/>
+      <!-- Picture frame -->
+      <rect x="330" y="38" width="54" height="68" rx="3" fill="#6E5846"/>
+      <rect x="336" y="44" width="42" height="56" fill="#EAE2D6"/>
+      <circle cx="357" cy="66" r="10" fill="#C97B63"/>
+      <path d="M336 100 L352 78 L366 92 L378 82 L378 100 Z" fill="#7B9E87"/>
+      <!-- Sofa -->
+      <rect x="26" y="176" width="130" height="48" rx="12" fill="#5B7C85"/>
+      <rect x="18" y="196" width="146" height="42" rx="10" fill="#6E929B"/>
+      <rect x="18" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="146" y="194" width="18" height="44" rx="8" fill="#4E6E77"/>
+      <rect x="48" y="200" width="38" height="22" rx="5" fill="#D9A066"/>
+      <rect x="94" y="200" width="38" height="22" rx="5" fill="#E8E3D8"/>
+      <!-- Plant -->
+      <rect x="350" y="204" width="28" height="30" rx="4" fill="#B86B4B"/>
+      <path d="M364 206 C340 180 344 158 364 176 C380 152 392 174 364 206" fill="#4F7D5A"/>
+      <path d="M364 206 C360 172 374 152 378 178" fill="none" stroke="#3E6547" stroke-width="3"/>
+      <!-- Reality veil (dims ONLY the room, drawn BEFORE the video screen) -->
+      <rect x="0" y="0" width="408" height="310" fill="#000000" opacity="1"/>
+      <!-- Floating Video Screen (always full brightness) -->
+      <rect x="66" y="52" width="276" height="158" rx="6" fill="#000000" opacity="0.35" transform="translate(0,6)"/>
+      <g>
+        <rect x="66" y="52" width="276" height="158" rx="4" fill="url(#sunset)"/>
+        <circle cx="204" cy="132" r="24" fill="#FFE29A" opacity="0.95"/>
+        <path d="M66 172 L126 118 L176 162 L226 112 L290 166 L342 132 L342 210 L66 210 Z" fill="url(#mtn1)"/>
+        <path d="M66 186 L152 148 L222 190 L282 156 L342 184 L342 210 L66 210 Z" fill="#17122B"/>
+        <!-- Subtitle -->
+        <rect x="102" y="180" width="204" height="20" rx="4" fill="#000000" opacity="0.45"/>
+        <text x="204" y="195" text-anchor="middle" font-size="12" fill="#FFFFFF" font-weight="500">现实背景压暗，视频与字幕保持原亮度</text>
+      </g>
+      <!-- Reality HUD badge -->
+      <rect x="278" y="12" width="118" height="26" rx="13" fill="#111318" opacity="0.9"/>
+      <circle cx="294" cy="25" r="5" fill="#8F9EB0"/>
+      <text x="306" y="29" font-size="12" fill="#EDF2FA">现实亮度 0%</text>
+    </g>
+      </svg>
+      <!-- Mini slider readout -->
+      <rect x="44" y="410" width="360" height="4" rx="2" fill="#4D5966"/>
+      <rect x="44" y="410" width="0" height="4" rx="2" fill="url(#mintTrack)"/>
+      <circle cx="44" cy="412" r="8" fill="#FFFFFF"/>
+      <text x="24" y="412" font-size="12" fill="#8AEDC4" font-weight="600">0%</text>
+      <text x="414" y="412" font-size="12" fill="#8AEDC4" font-weight="600" text-anchor="end">100%</text>
+    </g>
+  <rect x="40" y="532" width="1360" height="1" fill="#2B333D"/>
+  <text x="40" y="552" font-size="12" fill="#8F9EB0">合成公式：C_final = C_eye + (1 - A_eye) × C_camera ｜ 现实背景输出 RGB=0, A=t；视频/UI 输出 A=1，故亮度不受调光影响。</text>
+</svg>

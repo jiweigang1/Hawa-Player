@@ -1102,6 +1102,10 @@ func sync_follow(follow: RefCounted, head: Transform3D, allowed: bool) -> void:
 func refresh_windows() -> void:
 	for item in windows.values():
 		if item.visible: item.refresh()
+
+func set_mr_state(active: bool, level: float) -> void:
+	for item in windows.values():
+		item.set_mr_state(active, level)
 func relocate_view(previous: Transform3D, current: Transform3D) -> void:
 	if previous.is_equal_approx(current): return
 	cancel()
