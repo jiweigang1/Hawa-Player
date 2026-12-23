@@ -165,11 +165,11 @@
     <div class="hud">
       <div>
         <h3>实时合成参数</h3>
-        <div class="metric"><div class="k">MR 透明度 p（UI 显示值）</div><div class="v" id="mP">1.00 <span style="font-size:13px;color:var(--muted)">(100%)</span></div></div>
-        <div class="metric"><div class="k">眼缓冲背景 Alpha t = 1 - p</div><div class="v" id="mT">0.00</div></div>
-        <div class="metric"><div class="k">现实背景最终合成亮度</div><div class="v" id="mC" style="color:var(--accent)">100% × C_camera</div></div>
+        <div class="metric"><div class="k">MR 感知透视程度 p（UI 显示值）</div><div class="v" id="mP">1.00 <span style="font-size:13px;color:var(--muted)">(100%)</span></div></div>
+        <div class="metric"><div class="k">眼缓冲背景 Alpha t = 1 - pow(p, 2.2)</div><div class="v" id="mT">0.00</div></div>
+        <div class="metric"><div class="k">现实背景线性光合成结果</div><div class="v" id="mC" style="color:var(--accent)">100% × C_camera_linear（感知亮度 100%）</div></div>
       </div>
-      <div class="formula">合成公式：<br><code>C_final = C_eye + (1 - A_eye) × C_cam</code><br>• 背景像素：<code>RGB=0, A=t</code><br>• 视频/UI 像素：<code>A=1</code></div>
+      <div class="formula">合成公式：<br><code>q = pow(p, 2.2), t = 1 - q</code><br><code>C_final_linear = C_eye + (1 - A_eye) × C_cam_linear</code><br>• 背景像素：<code>RGB=0, A=t</code><br>• 视频/UI 像素：<code>A=1</code></div>
     </div>
   </div>
 
@@ -288,12 +288,12 @@
   }
 
   function render() {
-    const p = level / 100, t = 1 - p;
+    const p = level / 100, q = Math.pow(p, 2.2), t = 1 - q;
     veil.style.opacity = mrMode ? t : 0;
     veil.style.transition = 'opacity .25s';
     document.getElementById('mP').innerHTML = p.toFixed(2) + ' <span style="font-size:13px;color:var(--muted)">(' + level + '%)</span>';
     document.getElementById('mT').textContent = mrMode ? t.toFixed(2) : '—（非 MR 透视）';
-    document.getElementById('mC').textContent = mrMode ? level + '% × C_camera' : '虚拟房间背景';
+    document.getElementById('mC').textContent = mrMode ? (q * 100).toFixed(1) + '% × C_camera_linear（感知亮度 ' + level + '%）' : '虚拟房间背景';
 
     // Only visible in MR passthrough mode
     document.getElementById('btnLocalMr').style.display = mrMode ? 'flex' : 'none';

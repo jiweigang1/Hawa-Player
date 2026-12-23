@@ -247,11 +247,16 @@ func set_passthrough_level(value: float) -> void:
 	passthrough_level = clamped
 	if environment: _set_background(applied_passthrough)
 
+## Convert the perceptual UI level into linear-light occlusion. Without this, alpha's
+## linear ramp looks bright for most of the slider and drops quickly near black.
+static func _passthrough_blackness(level: float) -> float:
+	return 1.0 - pow(level, 2.2)
+
 func _set_background(transparent: bool) -> void:
 	# Browser pages and PC desktops can remain underlays with every menu hidden.
 	var layer := (video_layer or menu_layers or browser_layer or pc_layer or book_layers) and not preview
 	var keep := transparent and keep_scenery and backdrop != null
-	var blackness := 1.0 - passthrough_level
+	var blackness := _passthrough_blackness(passthrough_level)
 	var dim := transparent and not keep_scenery and not preview and blackness > 0.001
 	if dim_backdrop:
 		dim_backdrop.visible = dim

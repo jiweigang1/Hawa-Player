@@ -13,7 +13,7 @@
 
 本需求旨在：
 1. 在 **本地视频播放** 和 **网页浏览器视频播放** 进入 MR 透视状态时，提供 **“透视程度”** 调节能力。
-2. 调节范围从 **全透视（100%，现实环境原样可见）** 连续过渡到 **纯黑（0%，现实环境完全被黑色遮挡）**，中间档位按线性比例压暗现实环境。
+2. 调节范围从 **全透视（100%，现实环境原样可见）** 连续过渡到 **纯黑（0%，现实环境完全被黑色遮挡）**，中间档位按感知亮度近似线性压暗现实环境。
 3. **仅压暗视频窗口之外的现实背景**，视频画面本身、字幕、菜单 UI、手柄射线的亮度与色彩完全不受影响。
 4. 本需求针对 **MR 环境透视（Passthrough）**，不是调整 AI 人像抠图 / Alpha / ChromaKey 的蒙版透明度。
 
@@ -30,7 +30,7 @@
 3. **窗口透视（Window Passthrough）**：`app/godot/scripts/passthrough_window.gd`，保持虚拟房间背景（`display.set_keep_scenery(true)`），仅在窗口挖空处露出摄像头。
 
 #### （3）透明眼缓冲与相机跟随背景球
-- `app/godot/scripts/xr_display.gd:223-241`：`_set_background(transparent)` 在透视或存在合成层时设置 `viewport.transparent_bg = true`、`environment.sky = null`、`environment.background_color = Color(0, 0, 0, 0)`。
+- `app/godot/scripts/xr_display.gd:255-277`：`_set_background(transparent)` 在透视或存在合成层时设置 `viewport.transparent_bg = true`、`environment.sky = null`、`environment.background_color = Color(0, 0, 0, 0)`。
 - `app/godot/scripts/xr_display.gd:41-61`：`attach_backdrop()` 在 XR 相机下挂载半径 900 m 的 `backdrop` 球体，材质为 `app/godot/shaders/layer_backdrop.gdshader`，通过 `sorting_offset = -1.0e7` 在 opaque 队列最后绘制，被前方场景深度剔除。
 - **关键约束**：`layer_backdrop.gdshader` 当前 **只写 `ALBEDO`、不写 `ALPHA`**，因此留在 opaque 渲染队列；若在同一个着色器中直接引入 `ALPHA`，Godot 会将其永久转入 transparent 队列，破坏 `set_backdrop_last()` 的深度剔除优化，并可能与 `web_browser_surface.gd:148` 中 `render_priority = 25` 的挖洞材质产生排序耦合。
 
@@ -50,7 +50,7 @@
 
 ## 2. 改造目标与验收标准（DoD）
 
-1. **连续可调**：提供 0% ~ 100% 的“透视程度”滑条（步进 5%，默认 100%）。100% 为全透视，50% 现实背景亮度减半，0% 现实背景完全变为纯黑。
+1. **连续可调**：提供 0% ~ 100% 的“透视程度”滑条（步进 5%，默认 100%）。100% 为全透视，50% 现实背景感知亮度约减半（对应线性光透过率约 21.8%），0% 现实背景完全变为纯黑。
 2. **视频与 UI 零影响**：无论处于 0% 还是中间任意档位，本地视频（平面 / 曲面 / 3D / VR360）、网页视频、字幕、播放器菜单、手柄激光指针的显示亮度与色彩均与调节前完全一致。
 3. **全路径覆盖**：同时覆盖 **本地视频** 与 **网页视频**；同时覆盖 **OpenXR 合成层路径** 与 **Godot 眼缓冲路径**。
 4. **入口可达且按需显隐**：本地与网页底部快捷栏均新增 **“MR 透明度”按钮**，点击弹出竖向滑块直接拖动连续调节（无阶梯预设按钮）；**该按钮仅在 MR 透视模式下显示**，非 MR 透视模式自动隐藏。
@@ -66,13 +66,18 @@
 
 ### 3.1 核心原理：OpenXR `ALPHA_BLEND` 下的眼缓冲背景调光
 
-在 `XR_ENV_BLEND_MODE_ALPHA_BLEND` 模式下，头显运行时（Runtime）最终将应用提交的画面与现实摄像头画面 `C_{camera}` 进行预乘 Alpha 合成：
+在 `XR_ENV_BLEND_MODE_ALPHA_BLEND` 模式下，头显运行时（Runtime）最终将应用提交的画面与现实摄像头画面进行预乘 Alpha 合成。以下 `C` 均表示线性光颜色：
 
 ```text
-C_{final} = C_{eye_premult} + (1 - A_{eye}) × C_{camera}
+C_{final_linear} = C_{eye_premult_linear} + (1 - A_{eye}) × C_{camera_linear}
 ```
 
-设用户在 UI 上选择的 **透视程度为 `p`**（`p ∈ [0, 1]`，`p = 1` 全透视，`p = 0` 纯黑），对应的 **黑色遮挡度为 `t = 1 - p`**。
+设用户在 UI 上选择的 **透视程度为 `p`**（`p ∈ [0, 1]`，`p = 1` 全透视，`p = 0` 纯黑）。`p` 是感知亮度目标，不能直接作为线性光透过率。为补偿显示端近似 Gamma 2.2 的转换，定义：
+
+```text
+q = pow(p, 2.2)    # 摄像头线性光透过率
+t = 1.0 - q        # 黑色遮挡度 / Shader blackness
+```
 
 在眼缓冲中、视频与 UI 之下，绘制一个覆盖整个视野的黑色背景层，输出：
 - `ALBEDO = vec3(0.0)`（纯黑）
@@ -80,11 +85,13 @@ C_{final} = C_{eye_premult} + (1 - A_{eye}) × C_{camera}
 
 此时各区域的合成结果如下：
 
-| 区域 | 眼缓冲内容 | 最终合成结果 `C_{final}` | `p = 1 (t=0)` | `p = 0.5 (t=0.5)` | `p = 0 (t=1)` |
+| 区域 | 眼缓冲内容 | 最终线性光合成结果 | `p = 1 (q=1, t=0)` | `p = 0.5 (q≈0.218, t≈0.782)` | `p = 0 (q=0, t=1)` |
 | --- | --- | --- | --- | --- | --- |
-| **视频外现实背景** | `RGB = 0, A = t` | `(1 - t) × C_{camera} = p × C_{camera}` | 原样现实 | 现实亮度 50% | 纯黑 |
+| **视频外现实背景** | `RGB = 0, A = t` | `(1 - t) × C_{camera_linear} = q × C_{camera_linear}` | 原样现实 | 线性光约 21.8%，感知亮度约 50% | 纯黑 |
 | **合成层视频**（本地 VideoLayer / 网页 WebBrowserLayer） | 合成层覆盖在眼缓冲之上，`A = 1` | `C_{video}` | 原亮度 | 原亮度 | 原亮度 |
-| **眼缓冲视频 / UI / 字幕** | 不透明像素 `RGB = C_{ui}, A = 1` | `C_{ui} + (1 - 1) × C_{camera} = C_{ui}` | 原亮度 | 原亮度 | 原亮度 |
+| **眼缓冲视频 / UI / 字幕** | 不透明像素 `RGB = C_{ui}, A = 1` | `C_{ui} + (1 - 1) × C_{camera_linear} = C_{ui}` | 原亮度 | 原亮度 | 原亮度 |
+
+因此 50% 档不再对应 `ALPHA = 0.5`，而是对应 `ALPHA ≈ 0.782`；经显示端近似反变换后，感知亮度才约为 50%。
 
 该方案 **无需修改任何视频解码、色彩管理、抠图或 C++ 合成层代码**，对本地与网页、合成层与眼缓冲四条路径天然统一。
 
@@ -102,7 +109,7 @@ C_{final} = C_{eye_premult} + (1 - A_{eye}) × C_{camera}
   - `[passthrough]` → `level`：浮点数 `0.0 ~ 1.0`，表示透视程度，**默认 `1.0`（全透视）**。
   - 读取时做 `clampf(value, 0.0, 1.0)` 与非有限数（NaN/Inf）保护。
 - **共享策略**：本地视频与网页视频默认 **共享同一个全局 MR 透视程度**（符合系统级环境亮度的用户直觉）。配置键独立预留，后续若需拆分，仅需增加 `video_level` / `browser_level` 覆盖逻辑。
-- **运行时值**：内部统一传递 `blackness = 1.0 - level` 给渲染层，UI 层显示 `roundi(level * 100)`。
+- **运行时值**：内部统一传递 `blackness = 1.0 - pow(level, 2.2)` 给渲染层，UI 层显示 `roundi(level * 100)`。`level` 表示感知亮度，Gamma 2.2 用于换算 Alpha 混合所需的线性光遮挡率。
 
 ### 3.4 UI 效果示例与交互原型
 
@@ -184,12 +191,15 @@ void fragment() {
        if is_equal_approx(clamped, passthrough_level): return
        passthrough_level = clamped
        if environment: _set_background(applied_passthrough)
+
+   static func _passthrough_blackness(level: float) -> float:
+       return 1.0 - pow(level, 2.2)
    ```
-3. **修改 `_set_background(transparent: bool)`**（`xr_display.gd:223-241`）：
+3. **修改 `_set_background(transparent: bool)`**（`xr_display.gd:255-277`）：
    - 计算调光是否生效：
      ```gdscript
-     var blackness := 1.0 - passthrough_level
-     var dim := transparent and not preview and blackness > 0.001
+     var blackness := _passthrough_blackness(passthrough_level)
+     var dim := transparent and not keep_scenery and not preview and blackness > 0.001
      ```
    - 原有 `backdrop.visible = (layer and not transparent) or keep` 保持不变。
    - 新增：
@@ -199,6 +209,18 @@ void fragment() {
          if dim: _dim_material.set_shader_parameter("blackness", blackness)
      ```
    - 当 `passthrough_level == 1.0`（默认）时，`dim` 恒为 `false`，`dim_backdrop` 不提交渲染，与现有逻辑完全等价。
+4. **感知亮度 Gamma 补偿（2026-12-23 非线性修复）**：
+   - 原实现 `blackness = 1.0 - level` 让 Alpha 透过率随滑条线性变化，但 Alpha 衰减的是线性光，显示端还会经过近似 Gamma 2.2 的转换。因此原感知亮度约为 `level^(1/2.2)`：50% 档仍约 73% 感知亮度，低亮度端下降斜率又快速增大，形成“前段偏亮、后段突然变暗”。
+   - 修正为 `camera_transmission = pow(level, 2.2)`、`blackness = 1.0 - camera_transmission`。显示端近似还原后，感知亮度与滑条 `level` 一致；映射在 `[0, 1]` 连续、单调，0% 与 100% 端点行为不变。
+   - Gamma 换算只放在 `xr_display.gd` 这一处，UI、配置和 Shader 不重复补偿；不增加帧间平滑，避免掩盖曲线问题并引入拖动延迟。
+
+   | 滑条档位 | 原感知亮度（约） | 新线性光透过率 | 新感知亮度（约） |
+   | --- | ---: | ---: | ---: |
+   | 100% | 100% | 100% | 100% |
+   | 80% | 90% | 61% | 80% |
+   | 50% | 73% | 22% | 50% |
+   | 20% | 48% | 3% | 20% |
+   | 0% | 0% | 0% | 0% |
 
 ### 4.2 全局状态、持久化与场景协同：`main.gd`
 
@@ -318,7 +340,7 @@ void fragment() {
 1. **新增单元测试 `app/godot/tests/test_passthrough_level.gd`**：
    - 默认值检查：清空配置后 `_passthrough_level() == 1.0`，`dim_backdrop.visible == false`。
    - 边界与容错：输入 `-0.5`、`1.5`、`NaN`、`"abc"` 时正确钳制或回退，不崩溃。
-   - 持久化：提交 `0.35` 后重新加载 `ConfigFile`，值保持 `0.35`；`xr_display._set_background(true)` 后 `dim_backdrop.visible == true` 且 `blackness ≈ 0.65`；切回 `transparent = false` 后隐藏。
+   - 持久化：提交 `0.35` 后重新加载 `ConfigFile`，值保持 `0.35`；`xr_display._set_background(true)` 后 `dim_backdrop.visible == true` 且 Shader 参数 `blackness == 1.0 - pow(0.35, 2.2)`；切回 `transparent = false` 后隐藏。另以 1% 步长检查全行程连续、单调且无端部跳变。
    - 预览不写盘：`_preview_passthrough_level()` 只改运行时值，不触发磁盘写入。
 2. **UI 测试扩展**：
    - 扩展 `render_portrait_distance_menu.gd` / 新增 `render_passthrough_level_menu.gd`：验证 `player_menu.gd` 与 `vr_passthrough_menu.gd` 在 `passthrough_active = true/false` 下滑条的显隐、百分比文本（`0%` / `50%` / `100%`）及拖动事件分发。
@@ -361,7 +383,7 @@ void fragment() {
 | 类型 | 文件路径 | 改动说明 |
 | --- | --- | --- |
 | 新增 | `app/godot/shaders/passthrough_dim.gdshader` | 输出 `RGB=0, ALPHA=blackness` 的透明调光球着色器 |
-| 修改 | `app/godot/scripts/xr_display.gd` | 创建 `dim_backdrop`，新增 `set_passthrough_level()`，更新 `_set_background()` |
+| 修改 | `app/godot/scripts/xr_display.gd` | 创建 `dim_backdrop`，新增 `set_passthrough_level()` 与 `_passthrough_blackness()` Gamma 映射，更新 `_set_background()` |
 | 修改 | `app/godot/scripts/main.gd` | 配置读写/提交、启动恢复、菜单状态注入、诊断字段 |
 | 修改 | `app/godot/scripts/player_menu.gd` | 底部快捷栏画中画（PIP）左侧新增“MR 透明度”按钮与竖向滑块，仅 MR 透视模式显示 |
 | 修改 | `app/godot/scripts/vr_passthrough_menu.gd` | 沉浸临时透视头动面板增加调光滑条 |
@@ -391,3 +413,13 @@ void fragment() {
 - `test_web_browser_background_transition.gd`：47 项检查通过。
 - `tools/Test-Source.ps1` 本轮在编辑器导入阶段被 OpenXR 临时 DLL 的原生 stderr 阻断，未进入全量用例，因此不标记为全量通过；上述核心回归已使用同一 Godot 可执行文件直接运行。
 - 真机结果仍需按 6.2 节验收矩阵填写。
+
+---
+
+## 9. 感知亮度非线性修复回归（2026-12-23）
+
+- `test_passthrough_level.gd`：36/36 通过，覆盖实际 Shader 黑度参数、感知亮度还原、端点与 1% 全行程步进。
+- `test_alpha_background.gd`：82 项检查通过。
+- `test_web_browser_background_transition.gd`：47 项检查通过。
+- `test_web_browser_effect_controls.gd`：137 项检查通过。
+- 上述结果来自 PC Headless 自动化测试；Gamma 2.2 是显示链路近似值，仍需在目标 MR 设备上按 6.2 节进行全行程目视验收。

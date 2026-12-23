@@ -30,7 +30,9 @@ func run() -> void:
 	disp._set_background(true)
 	await process_frame
 	check(disp.dim_backdrop.visible, "dim backdrop visible at 35% in MR passthrough")
-	check(disp._dim_material.shader != null and is_equal_approx(1.0 - disp.passthrough_level, 0.65), "blackness = 1 - level")
+	var blackness: float = disp._dim_material.get_shader_parameter("blackness")
+	check(disp._dim_material.shader != null and is_equal_approx(blackness, 1.0 - pow(0.35, 2.2)), "shader blackness applies perceptual gamma")
+	check(is_equal_approx(pow(1.0 - blackness, 1.0 / 2.2), disp.passthrough_level), "display brightness tracks the slider")
 	check(disp.mr_passthrough_active(), "mr_passthrough_active true")
 	disp.set_passthrough_level(NAN)
 	check(is_equal_approx(disp.passthrough_level, 0.35), "NaN ignored")
@@ -38,7 +40,15 @@ func run() -> void:
 	check(is_equal_approx(disp.passthrough_level, 1.0), "clamped to 1.0")
 	check(not disp.dim_backdrop.visible, "hidden again at 100%")
 	disp.set_passthrough_level(0.0)
-	check(is_equal_approx(1.0 - disp.passthrough_level, 1.0), "0% gives full blackness")
+	check(is_equal_approx(disp._dim_material.get_shader_parameter("blackness"), 1.0), "0% gives full blackness")
+	var previous_blackness := 0.0
+	var max_step := 0.0
+	for step in range(101):
+		var level := 1.0 - float(step) / 100.0
+		var current_blackness: float = disp._passthrough_blackness(level)
+		max_step = maxf(max_step, absf(current_blackness - previous_blackness))
+		previous_blackness = current_blackness
+	check(is_equal_approx(previous_blackness, 1.0) and max_step < 0.023, "1% slider steps have no blackness jump")
 	cam.free()
 
 	var menu := PlayerMenuScript.new(); root.add_child(menu)
