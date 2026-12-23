@@ -3719,8 +3719,8 @@
   "local_assets": [
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavcodec.so",
-      "bytes": 12573784,
-      "sha256": "52c7382b24d4d3e00c518e8b9623a4812c23c5bcb529c25d025d09eb9762f2af"
+      "bytes": 12575512,
+      "sha256": "29061d138038a92952bb7afb6fbb42b9a7dd23d7e1797674ad78bdc8b84607f8"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavdevice.so",
@@ -3734,8 +3734,8 @@
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavformat.so",
-      "bytes": 4577552,
-      "sha256": "7db34e920593ca8a2cbebb156c04ec273088d978289b47e1204d7b23ac442144"
+      "bytes": 4578240,
+      "sha256": "86c90e6c56b1f7b0119eb7baed0cb357ab1b636c55e30a6dec43163bc63c33de"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavutil.so",
@@ -3749,8 +3749,8 @@
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libmpv.so",
-      "bytes": 8281176,
-      "sha256": "c7dee4009fda183075ee8e56b178c91e39a306388cb2cbd5b933163a9d2902e6"
+      "bytes": 8284992,
+      "sha256": "a1e2def9177810415013eb765ff0e75934774b6d888a26b6e02f24a2806f79a7"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libswresample.so",
@@ -4094,8 +4094,8 @@
     },
     {
       "path": "build/web-video/yt-dlp.zip",
-      "bytes": 3073138,
-      "sha256": "e5e36eda175ae4e0f747d2609c0eba4b99bf775e83b994adc07d538e88c6827d"
+      "bytes": 3081009,
+      "sha256": "b43bcfe4fd430f7439fb9ad2bc01d5d0ea70846683166c22a9ccf5603f880d3b"
     }
   ]
 }

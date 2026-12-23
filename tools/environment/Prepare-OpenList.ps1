@@ -52,6 +52,8 @@ $env:PATH = "$cache\go\bin;$cache\gobin;$env:PATH"
 $env:GOROOT = "$cache\go"
 $env:GOPATH = "$cache\gopath"
 $env:GOMODCACHE = "$cache\modules"
+# Default to the China module mirror; an explicit GOPROXY from the caller wins.
+if (!$env:GOPROXY) { $env:GOPROXY = 'https://goproxy.cn,direct' }
 $env:GOCACHE = "$cache\go-build"
 $env:GOBIN = "$cache\gobin"
 $env:GOTOOLCHAIN = 'local'
