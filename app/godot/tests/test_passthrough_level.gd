@@ -2,6 +2,7 @@ extends SceneTree
 const XrDisplayScript := preload("res://scripts/xr_display.gd")
 const PlayerMenuScript := preload("res://scripts/player_menu.gd")
 const WebEffectScript := preload("res://scripts/web_browser_effect_controls.gd")
+const WebWindowScript := preload("res://scripts/web_browser_window.gd")
 const VrPassthroughScript := preload("res://scripts/vr_passthrough_menu.gd")
 
 var checks := 0
@@ -87,6 +88,27 @@ func run() -> void:
 	web._clear_layout()
 	check(web._labels.is_empty() and web._decorations.is_empty(), "web MR layout cleanup completes without double free")
 	web.free()
+
+	var web_window := WebWindowScript.new()
+	var hosted_controls := WebEffectScript.new()
+	web_window.add_child(hosted_controls)
+	hosted_controls._backdrop = MeshInstance3D.new()
+	hosted_controls.add_child(hosted_controls._backdrop)
+	web_window.effect_controls = hosted_controls
+	web_window.set_mr_state(true, 0.4)
+	check(web_window.mr_passthrough_active and hosted_controls.mr_visible, "MR is visible as soon as a browser window receives its initial state")
+	hosted_controls.mr_open = true
+	hosted_controls._draw_mr_rail()
+	web_window.set_mr_state(true, 0.65)
+	check(is_equal_approx(hosted_controls.mr_level, 0.65) and is_equal_approx(hosted_controls._mr_preview, 0.65), "open browser rail shares external MR changes")
+	hosted_controls._draw_mr_rail()
+	hosted_controls.capture_hand = "right_hand"
+	var hosted_knob: Node3D = hosted_controls._mr_knob
+	web_window.set_mr_state(true, 0.3)
+	check(is_equal_approx(hosted_controls._mr_preview, 0.3), "MR sync during drag updates the preview value")
+	check(is_instance_valid(hosted_knob) and hosted_controls._mr_knob == hosted_knob, "MR sync during drag keeps the captured rail instance")
+	hosted_controls.capture_hand = ""
+	web_window.free()
 
 	var vr := VrPassthroughScript.new(); root.add_child(vr)
 	await process_frame

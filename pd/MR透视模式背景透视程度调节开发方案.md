@@ -2,7 +2,7 @@
 
 > 适用版本：Thru3D Media Player v0.20.6（Godot 4.7.2 Compatibility / GLES3 + C++ OpenXR 合成层）
 > 目标平台：Meta Quest 3 / PICO 4 等支持 OpenXR `XR_ENV_BLEND_MODE_ALPHA_BLEND` 的 MR 头显（兼容现有 QIYU / Wave 回退路径）
-> 文档状态：开发方案（待评审实施）
+> 文档状态：已实施并完成本轮缺陷订正；真机验收待执行
 
 ---
 
@@ -204,9 +204,12 @@ void fragment() {
 
 1. **读写与提交接口**：
    - `func _passthrough_level() -> float`：优先读取 `settings.get_value("passthrough", "level", 1.0)`；非法值回退 `1.0`。
-   - `func _preview_passthrough_level(value: float) -> void`：拖动滑条过程中实时调用 `display.set_passthrough_level(value)`，**不频繁写盘**。
-   - `func _commit_passthrough_level(value: float) -> void`：松手/确认时写入 `settings.set_value("passthrough", "level", clamped)` 并保存配置，同时调用 `_preview_passthrough_level(clamped)` 与各菜单状态刷新。
+   - `func _preview_passthrough_level(value: float) -> void`：拖动滑条过程中实时调用 `display.set_passthrough_level(value)`，**不频繁写盘**，并把同一个临时值同步到播放器、沉浸 VR 面板和全部浏览器窗口。
+   - `func _commit_passthrough_level(value: float) -> void`：松手/确认时写入 `settings.set_value("passthrough", "level", clamped)` 并保存配置，同时调用 `_preview_passthrough_level(clamped)` 统一刷新各入口。
    - 启动初始化时（`display` 就绪后）调用一次 `display.set_passthrough_level(_passthrough_level())`。
+   - **唯一状态规则**：`settings` 只保存松手提交后的值；拖动期间以 `display.passthrough_level` 为实时值。`WebBrowserWindow.mr_opacity_level` 与控件中的 `mr_level` / `_mr_preview` 都只是同一值的界面缓存，不另存浏览器专属配置。
+   - **浏览器同步时机**：`_on_web_browser_opened()` 与 `window_created` 都立即调用 `set_mr_state()`，不能只等 `_update_background()`；主界面预览时也必须回同步所有浏览器窗口。
+   - **浏览器提交链路**：`WebBrowserPanel` 提供 `mr_level_previewed` / `mr_level_committed` 信号，主界面显式连接到上述两个方法。禁止通过 `browser.menu` 猜测主界面类型，因为该字段实际指向 `LibraryMenu`。
 2. **与各 MR 入口的协同规则**：
    - **全局背景透视（`scenery.choice == "passthrough"`）与临时全透视（`temporary_passthrough`）**：`transparent == true` 且 `keep_scenery == false`，调光球直接生效。
    - **AI 人像透视 / Alpha / ChromaKey（`alpha == true` 且 `keep_background == false`）**：此时同样处于 `ALPHA_BLEND` 现实透视状态，调光球同步压暗人像之外的现实背景，行为一致；`alpha_keep_background == true`（保留虚拟房间）时 `transparent == false`（非纯透视分支），调光球不显示，保留原虚拟房间。
@@ -269,7 +272,7 @@ void fragment() {
    - 新增 `const MR_OPACITY := 986037`（图标按钮）、`const MR_OPACITY_RAIL := 986038`（滑块命中区）、`const MR_OPACITY_RESET := 986039`（底部 `↺ 100%` 按钮）。
    - 新增 `var mr_open := false`、`var mr_visible := false`、`_mr_knob` / `_mr_value_label` 等节点引用。
 2. **快捷栏布局与显隐**（`web_browser_effect_controls.gd:223-314`）：
-   - 读取宿主 MR 透视状态：`mr_visible = host._mr_passthrough_active()`（`display.applied_passthrough and not display.keep_scenery`）。**非 MR 透视模式下不创建 `MR_OPACITY` 按钮，且强制 `mr_open = false`。**
+   - 读取宿主窗口的 MR 状态：`WebBrowserWindow.set_mr_state(active, level)` 同时写入 `mr_visible`、`mr_level` 与 `_mr_preview`；新建窗口和打开浏览器时必须主动执行首次同步。**非 MR 透视模式下不创建 `MR_OPACITY` 按钮，且强制 `mr_open = false`。**
    - `MR_OPACITY` 放置在 **`DEPTH`（`x = 0.225`）正右侧 `Vector2(0.375, 0)`**，尺寸同为 `Vector2(0.12, 0.12)`。
    - 将后续按钮依次右移 `0.15 m`：`KEYBOARD` `0.375 → 0.525`、`PICTURE` `0.525 → 0.675`（及后续 `HAND_LOCK` 等），所有按钮统一通过代码计算 `x = base_x + (0.15 if mr_visible else 0.0)`，保证 MR 按钮隐藏时后续按钮回到原位、不留空隙。
    - 同步更新 `reveal_bounds()`（`web_browser_effect_controls.gd:187`）：根据 `mr_visible` 动态返回宽度 `1.21` 或 `1.06`，确保快捷栏背景框与鼠标/射线命中区域完整匹配。
@@ -279,7 +282,8 @@ void fragment() {
    - 滑块位置 `fraction = passthrough_level`（顶部 100% 全透视，底部 0% 纯黑）；底部按钮为 `↺ 100%` 一键重置。
 4. **指针命中、拖拽与提交**：
    - `press_pointer()`（`web_browser_effect_controls.gd:350-361`）：命中 `MR_OPACITY_RAIL` 时记录 `_rail_pointer = id` 并立即更新数值。
-   - `drag_pointer()` / `finish_drag()`（`web_browser_effect_controls.gd:363-374`）：拖动中调用 `host._preview_passthrough_level(fraction)` 实时压暗现实背景；松手调用 `host._commit_passthrough_level(fraction)` 持久化保存。
+   - `drag_pointer()` / `finish_drag()`：拖动中调用 `host._preview_mr_level(fraction)`，由窗口发出 `browser.mr_level_previewed`，主界面接收后实时压暗现实背景并同步各入口；松手调用 `host._commit_mr_level(fraction)`，通过 `browser.mr_level_committed` 持久化保存。
+   - 外部同步发生在拖动中时，只刷新现有 `_mr_preview`、轨道和滑块位置，不调用会释放捕获节点的 `refresh()`；松手提交后再重建布局。
    - 复用 `_sync_rail_hold()`（`web_browser_effect_controls.gd:290-295`）：手柄按住滑条 250ms 后自动隐藏周围按钮，松手后恢复，防止误触相邻图标。
 5. **自动化测试适配**：扩展 `app/godot/tests/test_web_browser_effect_controls.gd`，覆盖 `mr_visible = true/false` 两种状态下按钮顺序、`reveal_bounds()` 宽度及 HD 捕获按钮遍历。
 
@@ -319,8 +323,12 @@ void fragment() {
 2. **UI 测试扩展**：
    - 扩展 `render_portrait_distance_menu.gd` / 新增 `render_passthrough_level_menu.gd`：验证 `player_menu.gd` 与 `vr_passthrough_menu.gd` 在 `passthrough_active = true/false` 下滑条的显隐、百分比文本（`0%` / `50%` / `100%`）及拖动事件分发。
    - 扩展 `test_web_browser_settings.gd` / `render_web_browser_settings.gd`：验证网页设置面板中滑条与 `alpha_keep_background` 的联动状态。
-3. **回归命令**：
-   使用仓库现有 Godot 4.7.2 无头测试入口运行新增测试及现有 `test_alpha_background.gd`、`test_web_browser_effect_controls.gd`，确保全部通过。
+3. **浏览器 MR 状态回归**：
+   - 已开启 MR 后创建或打开浏览器窗口，不切换 MR 开关，入口立即显示。
+   - 浏览器预览实际修改 `display.passthrough_level`，松手提交写入同一个 `[passthrough] level`。
+   - 播放器、多个浏览器窗口及已展开滑条的 `_mr_preview` 始终一致；拖动中同步不释放捕获节点。
+4. **回归命令**：
+   使用仓库现有 Godot 4.7.2 无头测试入口运行新增测试及现有 `test_alpha_background.gd`、`test_web_browser_effect_controls.gd`、`test_web_browser_background_transition.gd`，确保全部通过。
 
 ### 6.2 真机验收矩阵（以 Quest 3 为主）
 
@@ -332,6 +340,9 @@ void fragment() {
 | 4 | 网页视频全屏播放（如 B 站 / YouTube）+ MR 透视 | WebBrowserLayer 合成层 | 浏览器全屏播放视频，在网页设置中调节透视程度 | 网页窗口外现实背景变暗至纯黑，视频画面与网页 UI 不受影响 |
 | 5 | 网页 2D 眼缓冲回退路径 + MR 透视 | 眼缓冲 | 强制走 `web_browser_page.gd` 路径播放并调节 | 网页四边形外背景正常调光，无 `blend_mul` 挖洞冲突 |
 | 6 | 性能压测 | 全部 | `level = 1.0` 与 `level = 0.5` 各播放 10 分钟，观察 FPS 叠加层 | 1.0 档与现网帧率一致；0.5 档帧率波动在 1 FPS 以内，无发热降频异常 |
+| 7 | 已开启 MR 后进入浏览器 | 全部 | 先开启 MR，再直接打开浏览器，不关闭、重开 MR | 每个新窗口立即显示 MR 调节入口 |
+| 8 | 浏览器调节与跨入口同步 | 全部 | 分别拖动播放器和浏览器滑条，并同时观察两个入口 | 现实背景实时变化，两处百分比始终一致，松手后重启仍保持最后提交值 |
+| 9 | 拖动中外部同步 | 全部 | 浏览器滑条拖动期间，从播放器改变数值 | 浏览器滑块跟随同一数值，不丢失捕获、不中断拖动 |
 
 ---
 
@@ -354,6 +365,29 @@ void fragment() {
 | 修改 | `app/godot/scripts/main.gd` | 配置读写/提交、启动恢复、菜单状态注入、诊断字段 |
 | 修改 | `app/godot/scripts/player_menu.gd` | 底部快捷栏画中画（PIP）左侧新增“MR 透明度”按钮与竖向滑块，仅 MR 透视模式显示 |
 | 修改 | `app/godot/scripts/vr_passthrough_menu.gd` | 沉浸临时透视头动面板增加调光滑条 |
+| 修改 | `app/godot/scripts/web_browser_panel.gd` | 提供 MR 预览/提交信号，向全部窗口同步 MR 状态 |
+| 修改 | `app/godot/scripts/web_browser_window.gd` | 缓存同一 MR 值，同步 `_mr_preview`，通过面板信号预览与提交 |
 | 修改 | `app/godot/scripts/web_browser_effect_controls.gd` | 2D 转 3D 按钮右侧新增“MR 透明度”按钮与竖向滑块，仅 MR 透视模式显示，后续按钮动态顺延 |
 | 修改 | `app/godot/i18n/translations.json` | 新增中英文等多语言文案 |
-| 新增 | `app/godot/tests/test_passthrough_level.gd` | 配置、渲染状态与菜单联动自动化测试 |
+| 新增/修改 | `app/godot/tests/test_passthrough_level.gd` | 配置、渲染状态、浏览器入口与跨入口同步测试 |
+| 修改 | `app/godot/tests/test_web_browser_background_transition.gd` | MR 已开启时进入浏览器、实际调光、多窗口同值与持久化集成测试 |
+
+---
+
+## 8. 本次缺陷修复订正（2026-12-23）
+
+初版方案遗漏了浏览器窗口生命周期、宿主类型和预览态同步，导致以下三个问题。实现以本节及上述已订正段落为准：
+
+| 问题 | 根因 | 订正后的实现 |
+| --- | --- | --- |
+| 已开启 MR 时进入浏览器不显示调节入口 | MR 状态只在 `_update_background()` 中推送给当时已经存在的窗口，新窗口保持默认关闭状态 | 在 `_on_web_browser_opened()` 和 `window_created` 中，用当前 `display.passthrough_level` 立即初始化相关窗口 |
+| 浏览器调节无效 | 窗口通过 `browser.menu._preview_passthrough_level()` 调用主界面，但 `browser.menu` 实际是 `LibraryMenu`，条件判断始终不成立 | `WebBrowserPanel` 新增预览/提交信号，`main.gd` 显式连接；窗口只发信号，不猜测宿主类型 |
+| 播放器与浏览器显示两个值 | 主界面预览没有回同步浏览器，且 `set_mr_state()` 只更新 `mr_level`，已展开滑条实际读取的 `_mr_preview` 仍是旧值 | 预览、提交、打开窗口都走同一同步链路，同时更新 `mr_level` / `_mr_preview`；浏览器字段仅为缓存，不单独持久化 |
+
+补充约束：拖动预览可能触发背景状态刷新，此时配置里仍是松手前的旧值。最终必须以本次实时预览值重新同步各入口，不能从配置把界面覆盖回旧值。拖动中收到外部同步时，只更新现有滑块，不重建控件树。
+
+新增回归结果：
+- `test_passthrough_level.gd`：34 项检查通过。
+- `test_web_browser_background_transition.gd`：47 项检查通过。
+- `tools/Test-Source.ps1` 本轮在编辑器导入阶段被 OpenXR 临时 DLL 的原生 stderr 阻断，未进入全量用例，因此不标记为全量通过；上述核心回归已使用同一 Godot 可执行文件直接运行。
+- 真机结果仍需按 6.2 节验收矩阵填写。

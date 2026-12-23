@@ -1,5 +1,7 @@
 extends RefCounted
 signal effects_changed
+signal mr_level_previewed(value: float)
+signal mr_level_committed(value: float)
 ## The footer's hand lock was clicked; hand_locked mirrors viewing_hand_lock.gd for the windows.
 signal hand_lock_requested
 var hand_locked := false

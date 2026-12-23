@@ -1,10 +1,13 @@
 extends SceneTree
 const Main := preload("res://scripts/main.gd")
+const Display := preload("res://scripts/xr_display.gd")
 const Menu := preload("res://scripts/library_menu.gd")
 const BrowserFixture := preload("res://tests/test_web_browser_windows.gd")
 const HallFixture := preload("res://tests/test_cinema_environment.gd")
 class RigMain extends Main:
 	func _head_pose() -> Variant: return xr_camera.global_transform
+class VideoStub extends Node3D:
+	func pause_for_speed_test() -> void: pass
 var checks := 0
 var failures: Array[String] = []
 func check(ok: bool, message: String) -> void:
@@ -27,6 +30,8 @@ func run() -> void:
 	main.recent_menu = menu; menu.layout_head_provider = main._head_pose
 	menu._activate(Menu.NAV_BASE + Menu.Section.WEB)
 	var browser: RefCounted = menu.web_browser
+	browser.mr_level_previewed.connect(main._preview_passthrough_level)
+	browser.mr_level_committed.connect(main._commit_passthrough_level)
 	browser.cinema_provider = func(): return hall.snapshot().screen if hall.active else {}
 	platform.browser.windows = [{"id":1,"tab_id":1,"url":"https://example.com/a"}, {"id":2,"tab_id":2,"url":"https://example.com/b"}]
 	platform.browser.tab_list = [{"id":1,"window":1},{"id":2,"window":2}]
@@ -76,6 +81,39 @@ func run() -> void:
 	hall.select(false); first._process(0)
 	check(first.global_transform.is_equal_approx(original[0]), "Leaving explicit cinema rebases its cached floating pose")
 	check(not platform.actions.has("reload") and not platform.actions.has("hibernate"), "Relocation preserves the page session")
+
+	var mr_display := Display.new()
+	mr_display.preview = false
+	mr_display.applied_passthrough = true
+	mr_display.passthrough_level = 0.6
+	main.display = mr_display
+	main.settings.set_value("alpha", "keep_background", false)
+	main.settings.set_value("passthrough", "level", 0.6)
+	var video_stub := VideoStub.new()
+	main.video = video_stub
+	menu.browser_pauses_video = true
+	main._on_web_browser_opened()
+	check(mr_display.mr_passthrough_active(), "Test display is in real MR mode")
+	for id in [1, 2]:
+		var host: Node3D = browser.windows[id]
+		check(host.mr_passthrough_active, "Opening a browser with MR active initializes window %d state" % id)
+		check(host.effect_controls.mr_visible, "Opening a browser with MR active initializes window %d control" % id)
+	first._preview_mr_level(0.35)
+	check(is_equal_approx(mr_display.passthrough_level, 0.35), "Browser MR preview controls the shared display backdrop")
+	for id in [1, 2]:
+		var host: Node3D = browser.windows[id]
+		check(is_equal_approx(host.mr_opacity_level, 0.35) and is_equal_approx(host.effect_controls._mr_preview, 0.35), "Browser and player preview use one MR value in window %d" % id)
+	first.effect_controls.mr_open = true
+	first.effect_controls._draw_mr_rail()
+	first.effect_controls.capture_hand = "right_hand"
+	var mr_knob: Node3D = first.effect_controls._mr_knob
+	main._preview_passthrough_level(0.45)
+	check(is_equal_approx(first.effect_controls._mr_preview, 0.45) and first.effect_controls._mr_knob == mr_knob, "Player preview synchronizes an active browser drag safely")
+	first.effect_controls.capture_hand = ""
+	main.settings_path = ProjectSettings.globalize_path("res://../../build/output/browser-controls/mr-passthrough.cfg")
+	first._commit_mr_level(0.45)
+	check(is_equal_approx(float(main.settings.get_value("passthrough", "level", 1.0)), 0.45) and is_equal_approx(mr_display.passthrough_level, 0.45), "Browser release persists and applies the same MR value")
+	video_stub.free()
 	browser.close(); hall.free(); menu.free(); platform.free(); rig.free(); main.free(); await process_frame
 	print("Browser background transition: %d checks, %d failures" % [checks,failures.size()])
 	for failure in failures: push_error(failure)

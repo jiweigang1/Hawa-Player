@@ -780,6 +780,8 @@ func _ready() -> void:
 	recent_menu.chosen.connect(_on_library_chosen)
 	recent_menu.browser_opened.connect(_on_web_browser_opened)
 	recent_menu.web_browser.effects_changed.connect(_update_background)
+	recent_menu.web_browser.mr_level_previewed.connect(_preview_passthrough_level)
+	recent_menu.web_browser.mr_level_committed.connect(_commit_passthrough_level)
 	recent_menu.web_browser.cinema_provider = _cinema_browser_screen
 	recent_menu.web_browser.cinema_video_provider = _browser_keeps_cinema_video
 	recent_menu.cast_requested.connect(cast_session.command)
@@ -983,6 +985,7 @@ func _ready() -> void:
 		menu_composition.register_companion(window)
 		if _menus_over_scene: window.set_scene_overlay(true)
 		_connect_session_controls(window.effect_controls)
+		window.set_mr_state(_mr_passthrough_active(), display.passthrough_level if display else _passthrough_level())
 	menu_composition.register_companion(disc_menu_bar)
 	photo_magazine_controls = PhotoMagazineControls.new(); add_child(photo_magazine_controls)
 	photo_magazine_controls.setup(self)
@@ -6758,6 +6761,7 @@ func _browser_keeps_cinema_video() -> bool:
 	return _cinema_scene_active() and not photo_active and video != null and not video.local_uri.is_empty() and video.geometry == Geometry.Geometry.FLAT
 
 func _on_web_browser_opened() -> void:
+	recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), display.passthrough_level if display else _passthrough_level())
 	# A speed test must not share the line with the film the cinema would keep playing.
 	if recent_menu is LibraryMenu and recent_menu.browser_pauses_video: video.pause_for_speed_test()
 	elif not _browser_keeps_cinema_video(): video.pause_playback()
@@ -11473,6 +11477,8 @@ func _preview_passthrough_level(value: float) -> void:
 	if is_instance_valid(vr_passthrough_menu):
 		vr_passthrough_menu.level = clamped
 		vr_passthrough_menu._refresh()
+	if is_instance_valid(recent_menu):
+		recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), clamped)
 
 func _commit_passthrough_level(value: float) -> void:
 	if not is_finite(value): return

@@ -912,27 +912,32 @@ func set_mr_state(active: bool, level: float) -> void:
 	var changed := active != mr_passthrough_active or not is_equal_approx(level, mr_opacity_level)
 	mr_passthrough_active = active
 	mr_opacity_level = level
-	if effect_controls != null and changed:
+	if effect_controls != null and (changed or effect_controls.mr_visible != active):
 		_syncing_mr = true
 		effect_controls.mr_visible = active
 		effect_controls.mr_level = level
+		effect_controls._mr_preview = level
 		if not active: effect_controls.mr_open = false
 		# Never rebuild the control tree while a hand is dragging a rail.
 		if effect_controls.capture_hand.is_empty():
 			effect_controls.refresh()
+		else:
+			effect_controls._refresh_mr()
 		_syncing_mr = false
 
 func _preview_mr_level(value: float) -> void:
 	mr_opacity_level = clampf(value, 0.0, 1.0)
-	if effect_controls: effect_controls.mr_level = mr_opacity_level
-	if browser.menu and browser.menu.has_method("_preview_passthrough_level"):
-		browser.menu._preview_passthrough_level(mr_opacity_level)
+	if effect_controls:
+		effect_controls.mr_level = mr_opacity_level
+		effect_controls._mr_preview = mr_opacity_level
+	browser.mr_level_previewed.emit(mr_opacity_level)
 
 func _commit_mr_level(value: float) -> void:
 	mr_opacity_level = clampf(value, 0.0, 1.0)
-	if effect_controls: effect_controls.mr_level = mr_opacity_level
-	if browser.menu and browser.menu.has_method("_commit_passthrough_level"):
-		browser.menu._commit_passthrough_level(mr_opacity_level)
+	if effect_controls:
+		effect_controls.mr_level = mr_opacity_level
+		effect_controls._mr_preview = mr_opacity_level
+	browser.mr_level_committed.emit(mr_opacity_level)
 
 func _depth_changed(key: String, value: Variant) -> void:
 	if key in ["web_picture_sharpness", "web_picture_denoise"]: browser.picture_preview = {}
