@@ -282,6 +282,7 @@ func _draw() -> void:
 	_tips[PICTURE] = I18n.t("Picture quality mode")
 	if global_footer: place_session_controls(GLOBAL_CENTRE)
 	_rail_nodes.clear()
+	# MR 可见时注册调光按钮：点击展开/收起滑条面板；不可见时强制收起。
 	if mr_visible:
 		_button(MR_OPACITY,"",Vector2(MR_SLIDER_X,0),Vector2.ONE*0.12,true,"adjust",mr_open)
 		_tips[MR_OPACITY] = I18n.t("MR opacity")
@@ -357,11 +358,13 @@ func _sync_rail_hold() -> void:
 func mr_bounds() -> Rect2:
 	return Rect2(Vector2(MR_SLIDER_X - 0.055, RAIL.x - 0.02), Vector2(0.11, RAIL.y - RAIL.x + 0.04))
 
+## 绘制 MR 调光面板（竖向）：底板 + 轨道 + 填充 + 旋钮 + 百分比标签 + 重置按钮，结构同播放器菜单。
 func _draw_mr_rail() -> void:
 	var before := get_children()
 	var bottom := RAIL.x
 	var top := RAIL.y
 	var middle := (RAIL.x + RAIL.y) * 0.5
+	# 半透明底板（含标签与重置按钮的外扩空间）。
 	var panel := _quad(Vector2(0.13, top + 0.115 - bottom),Vector3(MR_SLIDER_X,(top + 0.115 + bottom) * 0.5,0.001),Color(PANEL,1.0),10)
 	panel.material_override.set_shader_parameter("corner_radius",0.05)
 	add_child(panel); _decorations.append(panel); _block_rays(panel,panel.mesh.size,0.04)
@@ -397,6 +400,7 @@ func _refresh_mr() -> void:
 var _in_mr_preview := false
 
 func _set_mr_at(y: float) -> void:
+	# _in_mr_preview 截断闭环：本控件→host._preview_mr_level→host 回写控件，避免拖动中循环触发。
 	if _in_mr_preview: return
 	var previous := _mr_preview
 	_mr_preview = snappedf(clampf((y - RAIL.x) / (RAIL.y - RAIL.x),0.0,1.0),0.01)

@@ -785,6 +785,7 @@ func allows_pip_input() -> bool:
 	return visible and section == 0 and _state.get("has_video", false) and _adjustment.is_empty() \
 		and choices.opened.is_empty() and not _audio_open and not disc_titles.opened and not _mode_open and not _subtitle_open and not bookmarks.opened and not _failure_open and not has_pointer_capture() and not has_expanded_library()
 
+## 松手结束拖动：延迟一帧发提交信号，避免在指针释放流程内同步重建菜单而打断拖动。
 func _finish_mr_drag() -> void:
 	var committed_level := _mr_preview
 	if not _mr_hand.is_empty():
@@ -793,6 +794,7 @@ func _finish_mr_drag() -> void:
 		_restore_after_adjustment()
 		(func(): setting_requested.emit("passthrough_level", committed_level)).call_deferred()
 
+## 拖动预览：按 1% 步进吸附，值变化才发信号，避免每帧重复刷新。
 func _set_mr_at(y: float) -> void:
 	var frac := clampf((y - MR_RAIL_CENTER_Y) / MR_RAIL_SIZE.y + 0.5, 0.0, 1.0)
 	var previous := _mr_preview
@@ -811,27 +813,36 @@ func _refresh_mr() -> void:
 	_mr_fill.material_override.set_shader_parameter("surface_size", _mr_fill.mesh.size)
 	_mr_label.text = "%d%%" % roundi(_mr_preview * 100.0)
 
+## 绘制 MR 调光面板：底板 + 竖向轨道 + 透明命中区 + 填充 + 旋钮 + 百分比标签 + 重置按钮。
+## 每次菜单重绘都会整棵重建，控件引用保存在成员变量供拖动时原地更新。
 func _draw_mr_opacity_rail(centre: Vector2) -> void:
 	var before := get_children()
 	var rail_centre := Vector2(centre.x, MR_RAIL_CENTER_Y)
 	var bottom := rail_centre.y - MR_RAIL_SIZE.y * 0.5
 	var top := rail_centre.y + MR_RAIL_SIZE.y * 0.5
 	var panel_top := top + 0.115
+	# 半透明底板，略微外扩以容纳标签与重置按钮。
 	var panel := _quad(Vector2(MR_RAIL_SIZE.x + 0.02, panel_top - bottom), Vector3(centre.x, (panel_top + bottom) * 0.5, 0.001), Color(PANEL, 1.0), 10)
 	panel.material_override.set_shader_parameter("corner_radius", 0.05)
 	add_child(panel); _decorations.append(panel); _block_rays(panel, panel.mesh.size, 0.04)
+	# 轨道背景槽（底层，灰色）。
 	var track := _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, rail_centre.y, 0.024), UiTheme.color("track"), 14)
 	add_child(track); _decorations.append(track)
+	# 透明命中按钮：覆盖整条轨道区域接收射线，拖动时由它把指针抓进来。
 	_button(MR_OPACITY_RAIL, "", rail_centre, MR_RAIL_SIZE, true)
 	_buttons.back().base_color = Color(TILE, 0)
 	_buttons.back().node.material_override.set_shader_parameter("surface_color", Color(TILE, 0))
+	# 已调部分的彩色填充条，长度随预览值变化（见 _refresh_mr）。
 	_mr_fill = _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, bottom, 0.033), ACCENT, 15)
 	add_child(_mr_fill); _decorations.append(_mr_fill)
+	# 旋钮：用户实际拖拽的抓手。
 	_mr_knob = _quad(Vector2.ONE * 0.03, Vector3(centre.x, bottom, 0.034), UiTheme.color("knob"), 17)
 	_style_slider_marker(_mr_knob)
 	_mr_knob.material_override.set_shader_parameter("corner_radius", 0.015)
 	add_child(_mr_knob); _decorations.append(_mr_knob)
+	# 百分比文本标签（初值空串，由 _refresh_mr 填）。
 	_mr_label = _label("", Vector3(centre.x, top + 0.038, 0.034), 16)
+	# 重置按钮：恢复 100% 透视。
 	_round(MR_OPACITY_RESET, "refresh", Vector2(centre.x, top + 0.092), 0.05, true, false, I18n.t("Reset to 100%"))
 	_refresh_mr()
 	_raise_quick_popup(before)
@@ -1502,11 +1513,15 @@ func _draw_bar() -> void:
 
 func _draw_bar_shortcuts(show_bookmarks: bool) -> void:
 	# Floating actions above the bar.
+	# MR 未激活时强制收起调光面板并释放拖动；激活时进入下面的注册分支。
 	if not _state.get("mr_passthrough_active", false): _mr_open = false; _mr_hand = ""
 	if _state.get("mr_passthrough_active", false):
+		# 面板收起时用持久化值复位预览，保证每次展开都从已保存状态出发。
 		if not _mr_open: _mr_preview = float(_state.get("passthrough_level", 1.0))
+		# MR opacity 圆形按钮：点击展开/收起调光面板；展开态高亮（SELECTED）。
 		_round(MR_OPACITY, "adjust", Vector2(-0.42, 0.215), 0.08, true, _mr_open, I18n.t("MR opacity"))
 		if _mr_open: _buttons.back().base_color = SELECTED
+		# 展开时绘制滑条面板（轨道+填充+旋钮+百分比标签+重置按钮）。
 		if _mr_open: _draw_mr_opacity_rail(Vector2(-0.42, 0.215))
 	_round(PIP, "pip", Vector2(_pip_button_x(), 0.215), 0.08, bool(_state.get("has_video", false)) and bool(_state.get("pip_available", true)), int(_state.get("pip_count", 0)) > 0,
 		I18n.t("Finish recording to open picture in picture" if not _state.get("pip_available", true) and _state.get("capture", {}).get("recording", false) else "Picture in picture"))
@@ -2724,6 +2739,7 @@ func press_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: b
 		_adjust_pressed_ms = Time.get_ticks_msec(); _adjust_seen_ms = _adjust_pressed_ms; _adjust_keep_menu = false
 		_set_depth_at(_input_point(hit).y)
 		return true
+	# 按下调光滑条：记录抓取的手柄（双手互斥），立即跳到触点位置并开始预览。
 	if not hit.is_empty() and int(hit.target) == MR_OPACITY_RAIL:
 		if not _mr_hand.is_empty() and _mr_hand != hand: return false
 		_mr_hand = hand

@@ -11728,9 +11728,11 @@ func _passthrough_level() -> float:
 func _mr_passthrough_active() -> bool:
 	return display != null and display.mr_passthrough_active()
 
+## 拖动预览：只广播到显示与所有菜单入口，不落盘。
 func _preview_passthrough_level(value: float) -> void:
 	if not is_finite(value): return
 	var clamped := clampf(value, 0.0, 1.0)
+	# 用户拖动 MR 滑条即表达“要看真实环境”的意图，此时自动关闭 alpha_keep_background 退出虚拟场景背景。
 	# Moving the MR opacity slider expresses clear intent to see the camera: leave virtual scenery.
 	if clamped < 0.999 and _mr_passthrough_active() and _alpha_keep_background():
 		_on_setting_changed("alpha_keep_background", false)
@@ -11744,6 +11746,7 @@ func _preview_passthrough_level(value: float) -> void:
 	if is_instance_valid(recent_menu):
 		recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), clamped)
 
+## 松手提交：先持久化设置，再复用预览路径广播，保证显示与所有入口终值一致。
 func _commit_passthrough_level(value: float) -> void:
 	if not is_finite(value): return
 	var clamped := clampf(value, 0.0, 1.0)

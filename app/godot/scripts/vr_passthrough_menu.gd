@@ -31,9 +31,11 @@ func _draw() -> void:
 	panel.material_override.set_shader_parameter("corner_radius", 0.05)
 	add_child(panel); _decorations.append(panel); _block_rays(panel, panel.mesh.size, 0.04)
 	_label(I18n.t("Temporary passthrough"), Vector3(0.0, 0.09, 0.005), 20)
+	# MR opacity 标签 + 重置按钮（恢复 100% 透视）。
 	_label(I18n.t("MR opacity"), Vector3(-0.06, 0.035, 0.005), 15)
 	_round(RESET, "refresh", Vector2(0.20, 0.035), 0.05, true, false, I18n.t("Reset to 100%"))
 	_text_button(EXIT, I18n.t("Disable temporary passthrough"), Vector2(0.0, -0.15), Vector2(0.44, 0.07))
+	# 横向调光滑条：透明命中按钮 + 轨道槽 + 填充 + 旋钮 + 百分比标签，结构与播放器菜单一致。
 	_button(TRACK, "", Vector2(0.0, TRACK_Y), Vector2(0.36, 0.07), true)
 	var track := _quad(Vector2(TRACK_WIDTH, 0.008), Vector3(0.0, TRACK_Y, 0.012), UiTheme.color("track"), 14)
 	add_child(track); _decorations.append(track)
@@ -55,6 +57,7 @@ func _refresh() -> void:
 	_fill.material_override.set_shader_parameter("surface_size", _fill.mesh.size)
 	_label_node.text = "%d%%" % roundi(level * 100.0)
 
+## 拖动预览：按 5% 步进吸附，仅发预览信号不落盘；松手由 release_pointer 提交。
 func _set_at(x: float) -> void:
 	level = snappedf(clampf((x - TRACK_LEFT) / TRACK_WIDTH, 0.0, 1.0), 0.05)
 	_refresh()

@@ -249,6 +249,8 @@ func set_passthrough_level(value: float) -> void:
 
 ## Convert the perceptual UI level into linear-light occlusion. Without this, alpha's
 ## linear ramp looks bright for most of the slider and drops quickly near black.
+## 感知滑条值转线性光遮蔽（gamma 2.2）：滑条刻度是感知均匀的，而混合 alpha 作用在
+## 线性光空间。不做转换时 alpha 线性 ramp 会大半段偏亮、近纯黑段骤降（MR 调光线性化修复）。
 static func _passthrough_blackness(level: float) -> float:
 	return 1.0 - pow(level, 2.2)
 
@@ -257,6 +259,7 @@ func _set_background(transparent: bool) -> void:
 	var layer := (video_layer or menu_layers or browser_layer or pc_layer or book_layers) and not preview
 	var keep := transparent and keep_scenery and backdrop != null
 	var blackness := _passthrough_blackness(passthrough_level)
+	# 调光罩仅在 MR 透传开启、未保留虚拟场景、非预览模式且确有压暗量时显示。
 	var dim := transparent and not keep_scenery and not preview and blackness > 0.001
 	if dim_backdrop:
 		dim_backdrop.visible = dim

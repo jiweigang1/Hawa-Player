@@ -912,7 +912,9 @@ var mr_opacity_level := 1.0
 
 var _syncing_mr := false
 
+## 主控（main.gd）推送 MR 状态的统一入口。
 func set_mr_state(active: bool, level: float) -> void:
+	# _syncing_mr 防止重入：向 effect_controls 写状态会触发其 refresh()，后者可能反向调用本函数。
 	if _syncing_mr: return
 	var changed := active != mr_passthrough_active or not is_equal_approx(level, mr_opacity_level)
 	mr_passthrough_active = active
@@ -923,6 +925,7 @@ func set_mr_state(active: bool, level: float) -> void:
 		effect_controls.mr_level = level
 		effect_controls._mr_preview = level
 		if not active: effect_controls.mr_open = false
+		# 手正在拖动滑条时只局部刷新 MR 控件，绝不重建整棵控件树，否则会打断进行中的拖动。
 		# Never rebuild the control tree while a hand is dragging a rail.
 		if effect_controls.capture_hand.is_empty():
 			effect_controls.refresh()
