@@ -815,36 +815,55 @@ func _refresh_mr() -> void:
 
 ## 绘制 MR 调光面板：底板 + 竖向轨道 + 透明命中区 + 填充 + 旋钮 + 百分比标签 + 重置按钮。
 ## 每次菜单重绘都会整棵重建，控件引用保存在成员变量供拖动时原地更新。
+## 绘制原理：每个可见件都是一张 QuadMesh 面片，靠 SURFACE shader 的 render_priority 决定叠放次序
+## （底板10 < 轨道14 < 填充15 < 旋钮17），位置 z 仅作微小错位防止 z-fighting；交互件是无形按钮。
 func _draw_mr_opacity_rail(centre: Vector2) -> void:
+	# 先记录当前子节点快照，最后 _raise_quick_popup 据此把新件抬到快速面板之上，避免被背景盖住。
 	var before := get_children()
+	# 轨道中心：x 取按钮中心，y 用全局常量 MR_RAIL_CENTER_Y 对齐轨道槽。
 	var rail_centre := Vector2(centre.x, MR_RAIL_CENTER_Y)
+	# 轨道底端 y：中心向下半个轨高（世界单位米）。
 	var bottom := rail_centre.y - MR_RAIL_SIZE.y * 0.5
+	# 轨道顶端 y：中心向上半个轨高。
 	var top := rail_centre.y + MR_RAIL_SIZE.y * 0.5
+	# 底板顶边：在轨道顶端上方再留 0.115，给百分比标签和重置按钮腾位置。
 	var panel_top := top + 0.115
 	# 半透明底板，略微外扩以容纳标签与重置按钮。
+	# _quad(尺寸, 位置, 颜色, 渲染优先级10=底板)：宽比轨道略宽 0.02，高=底板范围，z=0.001 垫底。
 	var panel := _quad(Vector2(MR_RAIL_SIZE.x + 0.02, panel_top - bottom), Vector3(centre.x, (panel_top + bottom) * 0.5, 0.001), Color(PANEL, 1.0), 10)
+	# 底板用大圆角（0.05），区别于普通控件的 0.012。
 	panel.material_override.set_shader_parameter("corner_radius", 0.05)
+	# 挂上节点并登记到 _decorations（重绘时统一清理）；_block_rays 把底板注册为射线挡板，防止射线穿透点到背后的控件。
 	add_child(panel); _decorations.append(panel); _block_rays(panel, panel.mesh.size, 0.04)
 	# 轨道背景槽（底层，灰色）。
+	# 固定宽 0.012 的竖条，优先级14 盖在底板(10)上，灰槽是未调节部分的背景。
 	var track := _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, rail_centre.y, 0.024), UiTheme.color("track"), 14)
 	add_child(track); _decorations.append(track)
 	# 透明命中按钮：覆盖整条轨道区域接收射线，拖动时由它把指针抓进来。
 	_button(MR_OPACITY_RAIL, "", rail_centre, MR_RAIL_SIZE, true)
+	# 按钮本身不可见：底色全透明，这样看到的是轨道/填充/旋钮，而不是按钮面。
 	_buttons.back().base_color = Color(TILE, 0)
 	_buttons.back().node.material_override.set_shader_parameter("surface_color", Color(TILE, 0))
 	# 已调部分的彩色填充条，长度随预览值变化（见 _refresh_mr）。
+	# 优先级15 高于轨道槽(14)：从 bottom 起向上生长，叠出“已调/未调”分界。
 	_mr_fill = _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, bottom, 0.033), ACCENT, 15)
 	add_child(_mr_fill); _decorations.append(_mr_fill)
 	# 旋钮：用户实际拖拽的抓手。
+	# 优先级17 最高，保证始终浮在填充条之上；初位置在 bottom，由 _refresh_mr 按预览值上推。
 	_mr_knob = _quad(Vector2.ONE * 0.03, Vector3(centre.x, bottom, 0.034), UiTheme.color("knob"), 17)
+	# 非默认主题时给旋钮描边，保证可辨识度。
 	_style_slider_marker(_mr_knob)
+	# 旋钮用较大圆角，视觉上接近圆形。
 	_mr_knob.material_override.set_shader_parameter("corner_radius", 0.015)
 	add_child(_mr_knob); _decorations.append(_mr_knob)
 	# 百分比文本标签（初值空串，由 _refresh_mr 填）。
+	# _label 建 3D 文本节点，字号16，位置在轨道顶端上方 0.038。
 	_mr_label = _label("", Vector3(centre.x, top + 0.038, 0.034), 16)
 	# 重置按钮：恢复 100% 透视。
 	_round(MR_OPACITY_RESET, "refresh", Vector2(centre.x, top + 0.092), 0.05, true, false, I18n.t("Reset to 100%"))
+	# 依当前 _mr_preview 统一摆好填充条长度、旋钮高度和百分比文本。
 	_refresh_mr()
+	# 借助开头的 before 快照，把本面板整棵抬到快速面板之上，避免被背景盖住。
 	_raise_quick_popup(before)
 
 func _finish_depth_drag() -> void:
