@@ -3954,6 +3954,7 @@ func _activate(target: int) -> void:
 		else: refresh()
 		return
 	if target == MR_OPACITY:
+		print("MRDIM: mr button active=", _state.get("mr_passthrough_active", false), " open_before=", _mr_open)
 		_mr_open = not _mr_open
 		_pip_open = false; _depth_open = false
 		refresh()

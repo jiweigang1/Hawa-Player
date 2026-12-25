@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "candidate": "source-frame",
-  "state": "Reference library hashes; rebuild and export a receipt for your own toolchain.",
+  "state": "compiled_and_exported; device_validation_pending",
   "source_lock_sha256": "7036a7bf793e00607d7b65f3c4c98428a3004d3584423116d91fe0b4c22273cd",
   "builder_revision": "fdf74f6830c47dbaa8a22ac79726e8303f1db5af",
   "mpv_revision": "0b7ed670f7c353dd3dd4f8ae0fc788a181a15aa6",
@@ -33,24 +33,24 @@
   "elf_page_alignment": 16384,
   "build_command": "buildall.sh --arch arm64 mpv",
   "build_scripts_sha256": {
-    "scripts/mbedtls.sh": "b5ec1bbf8ff077c4d1a97f07b4c8c2d42320586f245286a643b1a3e654ad8b12",
-    "scripts/libplacebo.sh": "7cd7f3a6c9f7da6176be5bfc0c6d3c0be39ea5582919f3b6dd2ddb82a6342953",
-    "scripts/ffmpeg.sh": "c6ab8b6ee165b20c7bf3a73357032deb6887f6e45aa5bb4f1799ed2d24a456bc",
     "scripts/mpv-android.sh": "33fd2e40e11c45dc3ebd92f6b1bca51aba79339e31abdfc4545cab280fd5e95c",
-    "scripts/dav1d.sh": "8717a693b35c5e6100917f9d4dcca5d589c39fec431ff32f09989187b5b2785a",
-    "scripts/libxml2.sh": "c1ae9c57f149501539a82348fa07bda1bd83784038835db37280311c9af8649f",
-    "scripts/fribidi.sh": "133bc90a43e5ed52049450c690d1e441250354b5ae6f877edae4e579d2081e31",
-    "scripts/curl.sh": "9b3a9f5c94db6c346b5ec4ee94a2df6e3b158576433c94641d25bb5e35f466c9",
-    "scripts/libass.sh": "030fa9e5893ae3cea8d3dbb1ac35846a26047b4552363c1a8252c259722e6b74",
-    "scripts/mpv.sh": "73a0ef58c69f1913336f206150d2c1b1b4766791d9362512c6b20467f1da964c",
-    "scripts/unibreak.sh": "97748c6438623f0dc48f20cbee500cfbda2a3de361db453a9e911a9b58af5805",
-    "scripts/freetype2.sh": "7106e47146cd38ab345bbe1c2e76a2823d8e385728b5ac10ae99a6c1534f97a3",
     "scripts/harfbuzz.sh": "35c1d28835920de6b9e69f00164eae7a3d14987e71fb8871acb0e1bac075c1b2",
     "scripts/fontconfig.sh": "8506836424e3b5ea329a8138b9db5fff2ee844883458fe4531398e805ae873e9",
+    "scripts/libxml2.sh": "c1ae9c57f149501539a82348fa07bda1bd83784038835db37280311c9af8649f",
+    "scripts/ffmpeg.sh": "c6ab8b6ee165b20c7bf3a73357032deb6887f6e45aa5bb4f1799ed2d24a456bc",
+    "scripts/dav1d.sh": "8717a693b35c5e6100917f9d4dcca5d589c39fec431ff32f09989187b5b2785a",
+    "scripts/mpv.sh": "73a0ef58c69f1913336f206150d2c1b1b4766791d9362512c6b20467f1da964c",
+    "scripts/curl.sh": "9b3a9f5c94db6c346b5ec4ee94a2df6e3b158576433c94641d25bb5e35f466c9",
+    "scripts/libplacebo.sh": "7cd7f3a6c9f7da6176be5bfc0c6d3c0be39ea5582919f3b6dd2ddb82a6342953",
+    "scripts/fribidi.sh": "133bc90a43e5ed52049450c690d1e441250354b5ae6f877edae4e579d2081e31",
+    "scripts/libass.sh": "030fa9e5893ae3cea8d3dbb1ac35846a26047b4552363c1a8252c259722e6b74",
+    "scripts/freetype2.sh": "7106e47146cd38ab345bbe1c2e76a2823d8e385728b5ac10ae99a6c1534f97a3",
     "scripts/lua.sh": "111bc1f7fd28231b926b9c8f55e7b5b99d57c18832a536f387b0f8828ccc37c8",
-    "include/depinfo.sh": "fb1fce0b17b0b1335e9b5b08a85053e0f7dbaeb8c4129c118ac11b9a64da24db",
-    "include/download-deps.sh": "6726bc49b310a965ca4161298e7b6150fe0aa9c55861a15d40c459903bbade34",
+    "scripts/mbedtls.sh": "b5ec1bbf8ff077c4d1a97f07b4c8c2d42320586f245286a643b1a3e654ad8b12",
+    "scripts/unibreak.sh": "97748c6438623f0dc48f20cbee500cfbda2a3de361db453a9e911a9b58af5805",
     "include/download-sdk.sh": "dcff6683bbc3077f00d0a63107d951e0ad485186d29fe91a5302cfe2c027772c",
+    "include/download-deps.sh": "6726bc49b310a965ca4161298e7b6150fe0aa9c55861a15d40c459903bbade34",
+    "include/depinfo.sh": "fb1fce0b17b0b1335e9b5b08a85053e0f7dbaeb8c4129c118ac11b9a64da24db",
     "include/path.sh": "b7869b3d5ec68ab3018579d5fe7b194512a7aa410f37798f46849bbd4c3709ff",
     "include/ci.sh": "bc48bec00b246b2ccc77682ea367c06e9af49480821d0cb3b8f42746254c4a24",
     "buildall.sh": "4cf0d6cc6e106c3f235ab9fa0227b4ee4bf8788d3c66b086f8a626e72ccf85b7"
@@ -68,17 +68,17 @@
   "libraries": [
     {
       "name": "libmpv.so",
-      "sha256": "a1e2def9177810415013eb765ff0e75934774b6d888a26b6e02f24a2806f79a7",
-      "bytes": 8284992,
-      "built_sha256": "c49c839c7ab7bda01707f5c2e9e63923f375d583205b66e21e307ae9155f1195",
+      "sha256": "efc76d9a570b932abdbe0578409d33545b80e665f3ef3066dccc4f9822a714b9",
+      "bytes": 8288560,
+      "built_sha256": "b21967073e3cc7d43ee2acadee6f493c491ef0f55d7794a01bd2712fbbbe294f",
       "needed": [
         "libm.so",
         "libz.so",
+        "libdl.so",
         "libavcodec.so",
         "libavfilter.so",
         "libavformat.so",
         "libavutil.so",
-        "libdl.so",
         "libc++_shared.so",
         "libswresample.so",
         "libswscale.so",
@@ -91,9 +91,9 @@
     },
     {
       "name": "libavcodec.so",
-      "sha256": "20d8009dd201aa6e53c8aaf1db932dc7ee05952fde78cbeb454e2847e0b234f7",
-      "bytes": 12575736,
-      "built_sha256": "b0ec2adb650452d5e816ce0faa41ac1f71fbc896bc5c51305a3b5a029b2484fd",
+      "sha256": "960437a5e9d28c1195818373ecade1a64e58e50776b9b5ec8d18212f6f64ff34",
+      "bytes": 12575464,
+      "built_sha256": "1e5fee9f16adde0a1ae5a9d7b05eab3dfbeea11414c409f3dd885642dcca49c9",
       "needed": [
         "libswresample.so",
         "libavutil.so",
@@ -107,9 +107,9 @@
     },
     {
       "name": "libavdevice.so",
-      "sha256": "97679cfa285a8c7edb302da038bd6d0e2c7b6084b6c1268829c27143be91a948",
-      "bytes": 9296,
-      "built_sha256": "bfc9ed7dc5f8e2b846101a60c682b2fa56eb00d04abb0c5951411517caf42204",
+      "sha256": "73e2ef561ddddfba23e1b9c7035d0a377ff4fe969e16fc673372f934bb57cb40",
+      "bytes": 9328,
+      "built_sha256": "30c50e7ebd3ab6c79a2187c155a35d4c70205120843a2dda6e2bbde10bc34753",
       "needed": [
         "libavformat.so",
         "libavutil.so",
@@ -118,9 +118,9 @@
     },
     {
       "name": "libavfilter.so",
-      "sha256": "95134b1c19ed905f2d70149dd3004b13ee9cea6ff33da0214f023c3d7ec5bb35",
-      "bytes": 4303712,
-      "built_sha256": "5886b2be73a77461e51e0c2963dc3acc5cf90e089b7b22c74710b974be74b0e1",
+      "sha256": "c1297ccb461edd7a4e6493940fb4152610affaa85c03022632c8aed7c5bb4770",
+      "bytes": 4303584,
+      "built_sha256": "49e6f57c31f23abaee3fc213245b87dfb1fbf8e61967561151dbef69337e53fd",
       "needed": [
         "libswscale.so",
         "libavformat.so",
@@ -133,9 +133,9 @@
     },
     {
       "name": "libavformat.so",
-      "sha256": "8e435dbb262e185680993839d8750b95cadba132eb6230589f4fdc2193f75d61",
-      "bytes": 4591632,
-      "built_sha256": "71e0c5ecaad229c2a2e9080b5b6e362991bd371afb41d8a012e82807b9af77a1",
+      "sha256": "3867dbbeef4ef18d2d2d0793e6b570e0432d708437520ecdc6b82d444917059c",
+      "bytes": 3951408,
+      "built_sha256": "ed2c78ada8deb3ad6efc3a4c30fc5c567fe6dd5afa0c53fb2139812f57b4bbf4",
       "needed": [
         "libavcodec.so",
         "libavutil.so",
@@ -147,9 +147,9 @@
     },
     {
       "name": "libavutil.so",
-      "sha256": "cf2c00d45d8071d91c3328d2cd1d7dc629a8abc6bd8c2dbc0b1251ed61f7fc7a",
+      "sha256": "41527224301b13c6285654ef7e16e92f06205f5ea9124fc69b7ef360e4eea27e",
       "bytes": 740456,
-      "built_sha256": "08ea61760becc441060fae9573d49b87f94a3def8879563c3ab1e4308a27c920",
+      "built_sha256": "f2ce9e31e39a33a4c54495d6133a0c6544f98f3a8bcbab8b7493899a64980f13",
       "needed": [
         "libm.so",
         "libandroid.so",
@@ -159,9 +159,9 @@
     },
     {
       "name": "libswresample.so",
-      "sha256": "c04246063903701a664dae21c31c112197c17837de5c9ab323a798eb817b8bd7",
-      "bytes": 100784,
-      "built_sha256": "22ec6c134225cd65672b1ef736b8145f80e59bdf19ac592b435e0b47b14a9574",
+      "sha256": "543477ff216ec733f900c1d11531d0df8df999399d1c8c660adf13c1595a2665",
+      "bytes": 100800,
+      "built_sha256": "dfa2d71a149db506ed2f4546466a8c2ef32a6729eb19c0e3aa0e3393b4788c5b",
       "needed": [
         "libavutil.so",
         "libm.so",
@@ -170,9 +170,9 @@
     },
     {
       "name": "libswscale.so",
-      "sha256": "161beb1d92b7ae17d92f47fdb1af008f8c91deb9ca0f58d2ba9ebca046043547",
+      "sha256": "32a6db3764423b0977be6ee6fd702bafd08614ffa963556f69e3eada39601e3a",
       "bytes": 1246744,
-      "built_sha256": "fabf8a36b8ad81458c631ea93c80f9654de452a214e13f4db2285f8bfa33a1e2",
+      "built_sha256": "663f94458040a82907859ab5ddebe83d1a32c9b19435abb76870528b5d38f215",
       "needed": [
         "libavutil.so",
         "libm.so",
@@ -180,8 +180,9 @@
       ]
     }
   ],
-  "host_packages_sha256": "0d42dd4ec021254111a439214a2681bf37ca44ba2af04a9d97af479f2bd1dd33",
-  "build_receipt_sha256": "8c5491199b6ce98fb83983e4ac7550c1a8aaa7f327d0aa8dc7bc8b82199d8aad",
+  "export_directory": "/mnt/d/DevCache/thru3d-toolchain/mpv/source-frame/arm64-v8a",
+  "host_packages_sha256": "a971ef89136c502770b27773792b8c20f9aea0c1c606ac8b95e6e86b0028f9cf",
+  "build_receipt_sha256": "8060191f16b624a72034a84f0da326680acd791c1692d394363d473a1c268a9f",
   "meson": "1.11.0",
   "ninja": "1.11.1",
   "mvc_inputs_sha256": {
@@ -209,32 +210,6 @@
     "native/mpv/mvc/ts_mvc_scan.h": "5436c3fdaa4441dcd07db4b88a5ee43c590e1715456157bb000e4679f0849912"
   },
   "cxx_runtime_policy": "Use the existing Godot/project libc++_shared; do not package a duplicate; device compatibility pending",
-  "license_profile": "GPL mpv and FFmpeg with gpl/version3 enabled; used by Debug and Release.",
-  "reproducibility": "Exact sources/options/toolchain recorded; independent second-build byte comparison pending",
-  "reference_source_lock_sha256": "906a65cdecc4a1d67bcad34100a06ba0e8c21c27df83f01e2fe2227350c8d16b",
-  "reference_mvc_inputs_sha256": {
-    "third_party/edge264-mvc/manifest.json": "59d1c887ed3d5bd1fda6902ee5de0c8343c9a4ff0e93f2941f117aa894e32ebf",
-    "third_party/bluray/source-lock.json": "7eabc13232bc1587c1baf21c836869afc8948fea1dde1f04af826c34a54e84f3",
-    "tools/environment/mpv-linux/mvc_patch.py": "5394a5f47e385d58887a0ba1d37a26e7a8d445b4e8387ffe0d1ce21c528d84c7",
-    "tools/environment/Prepare-MvcDecoder.py": "ac33805b5d397d14b8b78e6b9d65abdc7609d0ee375245b160c4968097eac52c",
-    "tools/environment/Prepare-BluraySources.py": "1785866879b1c42abc32e596948dc898d1b09ff5c4942218eae8531b5865dc1e",
-    "tools/environment/mpv-linux/build_bluray.sh": "83f3d95277c8ddebf006c93eac2e3537fec38231ed4753b5592613b9bf63bbf3",
-    "native/mpv/patches/libudfread-metadata-file-entry.patch": "1f35b6b847bfd34088fa9df04cd67d2d7b689561ca4a59aa99ccf5c4c51a48e7",
-    "third_party/dvd/source-lock.json": "77a80c79129cac630a3b2c22db1d5a9a32e8360e2e210aa2eecf6e9f9468719a",
-    "tools/environment/Prepare-DvdSources.py": "79aa6d55c1575f7cc2426a098c2474d3e4b0f1ef8b757dcbb50e6a99474e2972",
-    "tools/environment/mpv-linux/build_dvd.sh": "68145331e16be3a84f848e93aeebcb4517445e366b8a261182e522feeb6c8de6",
-    "native/mpv/mvc/bluray_clpi_reader.c": "3b177cbdaeaadfa3221039cbbc04928cddd74603d3fe99b82c5efd76cf9ebc51",
-    "native/mpv/mvc/dvd_nav.h": "25b541d04108c145d89b18c4f1cb790005a8c909ee26e7fe8459803813f83d79",
-    "native/mpv/mvc/edge264mvc_all.c": "d23091d4f6559c828a5a8e70bb609487d484ea30176c6e60773f492661750382",
-    "native/mpv/mvc/ffmpeg_bd_mvc.c": "74af70c7c7afa9f5996cc2a8939ba6ab11f7996e27bbc4c7bb6379d828ad084d",
-    "native/mpv/mvc/ffmpeg_dvd_nav.c": "4bebd3f6cb04561d95a7d7e491bf9824fc2ab71ba07480d16b9df0a90def1aea",
-    "native/mpv/mvc/ffmpeg_fs3d.c": "574757daf3adc9d47cf4ebf0fbc2e22441b6475ae3c46140d9b4e92a6111c350",
-    "native/mpv/mvc/ffmpeg_h264_mvc.c": "abeb92849afe841f712dda47c47107fe34d8ee199ec2bd18deabb2f7a208e949",
-    "native/mpv/mvc/ffmpeg_ts_mvc.c": "4c8e8cb56c5938cd8bd001aa78f9d696ecabbb75d3b4536f3ec1c6c8f276b170",
-    "native/mpv/mvc/matroska_mvc.h": "02f44f65329e29e02faa25665137e4c5885a3613afaa2b393c22702f088617ae",
-    "native/mpv/mvc/mvc_config.h": "d82033a4f937d3e243fc2c5e7a26d3156fa38a4a137182ecbe06baaf6fe907fa",
-    "native/mpv/mvc/mvc_recovery.h": "9b75f64072507dbe3b28d3fc4539f5cd475c4ac89e79f40289bd2249a5b602f0",
-    "native/mpv/mvc/ts_mvc_scan.h": "5436c3fdaa4441dcd07db4b88a5ee43c590e1715456157bb000e4679f0849912"
-  },
-  "reference_hls_loopback_patch_sha256": "805a2d98dac612a2ab2416a71ccd162f78a040952c06c02fd80436b41464cb10"
+  "license_profile": "Upstream default GPL MPV and FFmpeg gpl/version3; Debug candidate only",
+  "reproducibility": "Exact sources/options/toolchain recorded; independent second-build byte comparison pending"
 }

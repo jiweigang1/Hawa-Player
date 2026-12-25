@@ -37,6 +37,12 @@ var dim_backdrop: MeshInstance3D
 var _panorama_backdrop: ShaderMaterial
 var _spatial_backdrop: ShaderMaterial
 var _dim_material: ShaderMaterial
+## Quest: XR_FB_passthrough brightness/contrast/saturation filter. Dims the camera layer itself,
+## so compositor-layer video (cutout) above the camera stays untouched — unlike the eye-buffer
+## veil, which would draw opaque black over it. null after checking means unavailable here.
+var _fb_passthrough: Object = null
+var _fb_passthrough_checked := false
+var _fb_bcs_applied := false
 var passthrough_level := 1.0
 const BACKDROP_RADIUS := 900.0
 
@@ -249,21 +255,56 @@ func set_passthrough_level(value: float) -> void:
 
 ## Convert the perceptual UI level into linear-light occlusion. Without this, alpha's
 ## linear ramp looks bright for most of the slider and drops quickly near black.
-## 感知滑条值转线性光遮蔽（gamma 2.2）：滑条刻度是感知均匀的，而混合 alpha 作用在
-## 线性光空间。不做转换时 alpha 线性 ramp 会大半段偏亮、近纯黑段骤降（MR 调光线性化修复）。
+## 滑条值转遮蔽量：按需求取线性映射（blackness = 1 - level），拖动全程均匀变暗。
+## 曾用 gamma 2.2 转到线性光空间，实测手感非线性，故改回线性。
 static func _passthrough_blackness(level: float) -> float:
-	return 1.0 - pow(level, 2.2)
+	return 1.0 - level
+
+## Own the MR dimming via the FB passthrough layer style (Quest): fade the camera layer opacity
+## (texture_opacity_factor), which adjusts the passthrough camera only and leaves the mask/video
+## layers beneath the eye buffers alone. BCS brightness cannot reach pure black on Quest.
+## Returns true while the filter owns the dimming (eye-buffer veil must then stay hidden, or its
+## opaque black would occlude the cutout). Called on every background change so a released slider
+## resets the camera to neutral brightness.
+func _apply_passthrough_dim(active: bool, blackness: float) -> bool:
+	if not _fb_passthrough_checked:
+		_fb_passthrough_checked = true
+		if Engine.has_singleton("OpenXRFbPassthroughExtension"):
+			var fb: Object = Engine.get_singleton("OpenXRFbPassthroughExtension")
+			if fb.has_method("set_texture_opacity_factor"):
+				_fb_passthrough = fb
+		print("MRDIM: extension=", _fb_passthrough != null)
+	if _fb_passthrough == null:
+		return false
+	if _fb_passthrough.has_method("is_passthrough_started"):
+		print("MRDIM: started(before)=", _fb_passthrough.is_passthrough_started(), " active=", active, " blackness=", blackness)
+	if active:
+		# 实测 Quest 的 BCS brightness 即使到 -100 也压不到纯黑（blackness=1 时日志证实仍不黑），
+		# 且 CIELAB 调节手感与黑罩不同。改用相机层不透明度：与眼缓冲黑罩同为 alpha 衰减，
+		# 0 = 相机层完全透明（纯黑），只作用 passthrough 层，不影响 mask/视频合成层与眼缓冲 UI。
+		_fb_passthrough.set_texture_opacity_factor(1.0 - blackness)
+		_fb_bcs_applied = true
+	elif _fb_bcs_applied:
+		_fb_passthrough.set_texture_opacity_factor(1.0)
+		_fb_bcs_applied = false
+	if _fb_passthrough.has_method("is_passthrough_started"):
+		print("MRDIM: started(after)=", _fb_passthrough.is_passthrough_started())
+	return true
 
 func _set_background(transparent: bool) -> void:
 	# Browser pages and PC desktops can remain underlays with every menu hidden.
 	var layer := (video_layer or menu_layers or browser_layer or pc_layer or book_layers) and not preview
 	var keep := transparent and keep_scenery and backdrop != null
 	var blackness := _passthrough_blackness(passthrough_level)
-	# 调光罩仅在 MR 透传开启、未保留虚拟场景、非预览模式且确有压暗量时显示。
+	# 调光罩仅在 MR 透传开启、未保留虚拟场景、非预览模式且确有压暗量时显示。优先走 FB 相机
+	# 滤镜（只调暗 passthrough 相机层，不遮挡合成层上的抠图视频）；滤镜不可用时回退眼缓冲罩，
+	# 且内容在合成层上时禁用罩子——否则罩子的不透明黑会盖住下层的 mask/视频层（抠图全黑）。
 	var dim := transparent and not keep_scenery and not preview and blackness > 0.001
+	var bcs := _apply_passthrough_dim(dim, blackness)
+	var veil := dim and not layer and not bcs
 	if dim_backdrop:
-		dim_backdrop.visible = dim
-		if dim: _dim_material.set_shader_parameter("blackness", blackness)
+		dim_backdrop.visible = veil
+		if veil: _dim_material.set_shader_parameter("blackness", blackness)
 	viewport.transparent_bg = transparent or layer
 	environment.sky = null if transparent or layer else scenery
 	environment.sky_rotation = scenery_rotation

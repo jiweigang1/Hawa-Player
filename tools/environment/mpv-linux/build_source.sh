@@ -14,6 +14,33 @@ export cores=${QUEST_MPV_CORES:-8}
 exec 9>"$work/build-source.lock"
 flock -n 9 || { echo 'A source build already owns this environment' >&2; exit 3; }
 python3 "$repo/tools/environment/mpv-linux/prepare_sources.py"
+# The custom Blu-ray/DVD builds need the same ARM64 prefix before buildall.sh runs.
+prefix="$builder/prefix/arm64"
+mkdir -p "$prefix"
+[[ -e "$prefix/usr" ]] || ln -s . "$prefix/usr"
+[[ -e "$prefix/local" ]] || ln -s . "$prefix/local"
+if [[ ! -f "$prefix/crossfile.txt" ]]; then
+    cat >"$prefix/crossfile.txt" <<'CROSSFILE'
+[built-in options]
+buildtype = 'release'
+default_library = 'static'
+wrap_mode = 'nodownload'
+prefix = '/usr/local'
+[binaries]
+c = 'aarch64-linux-android23-clang'
+cpp = 'aarch64-linux-android23-clang++'
+ar = 'llvm-ar'
+nm = 'llvm-nm'
+strip = 'llvm-strip'
+pkgconfig = 'pkg-config'
+pkg-config = 'pkg-config'
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+CROSSFILE
+fi
 bash "$repo/tools/environment/mpv-linux/build_bluray.sh"
 bash "$repo/tools/environment/mpv-linux/build_dvd.sh"
 

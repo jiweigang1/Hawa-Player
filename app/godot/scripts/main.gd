@@ -11805,7 +11805,12 @@ func _passthrough_level() -> float:
 	return 1.0
 
 func _mr_passthrough_active() -> bool:
-	return display != null and display.mr_passthrough_active()
+	if display == null: return false
+	# 与 _session_controls_state().passthrough 保持同一判定：VR180 的透视由 video.vr_passthrough
+	# 提供，display.applied_passthrough 在此模式下不一定为真，旧门控会把 MR 按钮整体隐藏。
+	if _vr_video_present() and not _person_passthrough():
+		return _vr_passthrough_active()
+	return display.mr_passthrough_active()
 
 ## 拖动预览：只广播到显示与所有菜单入口，不落盘。
 func _preview_passthrough_level(value: float) -> void:
