@@ -1,12 +1,16 @@
 {
   "permissions": {
     "allow": [
+      "Bash(find:*)",
       "Bash(git:*)",
+      "Bash(ls:*)",
       "CodeMode",
       "View"
-    ]
+    ],
+    "ask": []
   },
   "language": "chinese",
+  "disableSuggestion": true,
   "messageArchiving": true,
   "archiveThinking": true,
   "codemodePreferHands": true,
