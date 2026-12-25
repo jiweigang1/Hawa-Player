@@ -345,7 +345,8 @@ var dim := transparent and not keep_scenery and not preview and blackness > 0.00
 1. Quest 设备上播放 RVM 抠图（Alpha）视频；
 2. 打开 MR 透视，拖动「MR 透视程度」滑条从 1.0 到 0.0；
 3. 预期（方案 A 后）：level = 0 时背景全黑，但抠图人像区域保持正常显示、不再被压黑；
-4. 回归：非抠图视频、无 `XR_FB alpha_blend` 的设备路径、UI 可见性不受影响。
+4. VR180 抠图专项：重复点击 MR 调光按钮应交替展开/收起滑条；展开后拖动滑条，相机背景应按 `1.0 - level` 线性变化，且抠图人像不被遮挡；
+5. 回归：非抠图视频、无 `XR_FB alpha_blend` 的设备路径、UI 可见性不受影响；打开其他设置面板或关闭播放菜单时，MR 滑条仍应正常收起。
 
 ---
 
@@ -363,8 +364,9 @@ var dim := transparent and not keep_scenery and not preview and blackness > 0.00
 
 - `xr_display.gd::_apply_passthrough_dim`：入口 `head_tracking_mode() != HeadTrackingMode.FULL_6DOF` 直接 return false——**无追踪（3DoF）完全不碰 FB passthrough 接口，不再触发追踪弹框**；FB 路径当前为 `set_texture_opacity_factor(1.0 - blackness)`；不可用时回退眼缓冲罩 `veil = dim and not layer and not bcs`。
 - `xr_display.gd::_passthrough_blackness`：由 gamma 2.2 改为**线性** `1.0 - level`（用户实测原映射手感非线性）。
-- `main.gd::_mr_passthrough_active`：与 `_session_controls_state().passthrough` 判定对齐——VR180 非抠图走 `_vr_passthrough_active()`，其余走 `display.mr_passthrough_active()`，修复 VR180 下 MR 调节按钮被隐藏/点击无效。
-- 诊断日志：`MRDIM:`（xr_display 调光链路 + player_menu 按钮点击分支）。
+- `main.gd::_mr_passthrough_active`：改为 `display.mr_passthrough_active() or _vr_passthrough_active()`，普通 MR 与 `video.vr_passthrough` 任一路径成立都提供 MR 控件。本次 VR180 抠图真机日志已确认按钮处理分支中的 `active=true`，且每次点击都进入了 `player_menu.gd` 的 `MR_OPACITY` 分支。
+- `player_menu.gd`：定位到 VR180 抠图滑条无法展开的直接原因——该模式的 `spatial_video=true` 且 `_can_depth()=false`，`_draw()` 与 `_draw_bar()` 因而调用 `_close_depth_slider()`；原实现又顺带执行 `_mr_open=false`，导致点击后的 `refresh()` 立即收起 MR 面板。真机连续点击日志中的 `open_before=false` 与此完全吻合。现将该函数改为 `_close_depth_slider(close_mr: bool = true)`，仅上述两个深度能力检查传入 `false`；菜单导航、关闭面板等原有路径仍默认同时关闭深度与 MR 滑条。
+- 诊断日志：`MRDIM:`（xr_display 调光链路、player_menu 按钮分支，以及视频窗口/VR180 菜单入口），待真机回归通过后移除。
 
 ### 8.3 未解决问题与后续确定性方向
 

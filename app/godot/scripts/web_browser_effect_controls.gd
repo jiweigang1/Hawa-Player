@@ -447,6 +447,7 @@ func _refresh_strength() -> void:
 
 func _activate(target: int) -> void:
 	if target == MR_OPACITY:
+		print("MRDIM: ctl click mr_visible=", mr_visible, " mr_open=", mr_open, " level=", mr_level)
 		mr_open = not mr_open
 		_rail_is_mr = false
 		strength_open = false

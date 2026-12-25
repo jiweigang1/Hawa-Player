@@ -11159,6 +11159,7 @@ func _enter_vr_passthrough() -> void:
 		if menu: menu.dismiss()
 	if mono_menu_capture: mono_menu_capture.stop()
 	vr_passthrough_menu.refresh()
+	print("MRDIM: vr menu show")
 	vr_passthrough_menu.visible = true
 	_sync_vr_passthrough_menu()
 
@@ -11804,13 +11805,20 @@ func _passthrough_level() -> float:
 		if is_finite(value): return clampf(value, 0.0, 1.0)
 	return 1.0
 
+var _mr_dbg_a := false
+var _mr_dbg_b := false
 func _mr_passthrough_active() -> bool:
 	if display == null: return false
 	# 与 _session_controls_state().passthrough 保持同一判定：VR180 的透视由 video.vr_passthrough
 	# 提供，display.applied_passthrough 在此模式下不一定为真，旧门控会把 MR 按钮整体隐藏。
-	if _vr_video_present() and not _person_passthrough():
-		return _vr_passthrough_active()
-	return display.mr_passthrough_active()
+	# 两条透视路径任一成立即应提供 MR 调光：display 相机（含 VR180 普通 MR 播放）或
+	# VR180 的 video.vr_passthrough 模式；不能用互斥分支，否则 VR180 普通播放会被误判关闭。
+	var a: bool = display.mr_passthrough_active()
+	var b: bool = _vr_passthrough_active()
+	if a != _mr_dbg_a or b != _mr_dbg_b:
+		_mr_dbg_a = a; _mr_dbg_b = b
+		print("MRDIM: gate disp=", a, " vr=", b, " applied=", display.applied_passthrough, " keep=", display.keep_scenery, " preview=", display.preview)
+	return a or b
 
 ## 拖动预览：只广播到显示与所有菜单入口，不落盘。
 func _preview_passthrough_level(value: float) -> void:

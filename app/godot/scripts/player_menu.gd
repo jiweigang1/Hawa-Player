@@ -873,11 +873,12 @@ func _finish_depth_drag() -> void:
 		_restore_after_adjustment()
 		depth_strength_committed.emit()
 
-func _close_depth_slider() -> void:
+func _close_depth_slider(close_mr: bool = true) -> void:
 	_finish_depth_drag()
 	_depth_open = false
-	_finish_mr_drag()
-	_mr_open = false
+	if close_mr:
+		_finish_mr_drag()
+		_mr_open = false
 
 ## Pop controls above the transport before the owning app hides the transport itself.
 ## Leaves the page a group of settings opened in the modern layout; false on a panel's first page.
@@ -1233,7 +1234,7 @@ func _draw_menu() -> void:
 		_subtitle_offset = 0
 		_subtitle_files_open = false; _subtitle_files_offset = 0
 	_subtitle_source = str(_state.get("source_uri", ""))
-	if not _can_depth(): _close_depth_slider()
+	if not _can_depth(): _close_depth_slider(false)
 	if _failure_open:
 		_draw_bar()
 		_draw_popup(_draw_failure_panel)
@@ -1562,7 +1563,7 @@ func _draw_bar() -> void:
 			I18n.t("Pause" if _pausable() else "Play"))
 	if _cast_allowed("next_video"): _glyph(103, "next_video", Vector2(0.13, row), 0.08, _enabled("next_video"), I18n.t("Next video"))
 	var spatial := bool(_state.get("spatial_video", false))
-	if spatial: _close_depth_slider()
+	if spatial: _close_depth_slider(false)
 	_sample_control(104, "alpha", Vector2(0.26 if spatial else 0.23, row), 0.075, _enabled("alpha"), I18n.t("AI portrait passthrough"), I18n.t("AI portrait passthrough"))
 	_matte_busy = _busy_ring(_buttons.back().node, 0.075)
 	if not spatial:

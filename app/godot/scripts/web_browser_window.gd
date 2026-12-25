@@ -917,6 +917,8 @@ func set_mr_state(active: bool, level: float) -> void:
 	# _syncing_mr 防止重入：向 effect_controls 写状态会触发其 refresh()，后者可能反向调用本函数。
 	if _syncing_mr: return
 	var changed := active != mr_passthrough_active or not is_equal_approx(level, mr_opacity_level)
+	if active != mr_passthrough_active:
+		print("MRDIM: window mr active ", mr_passthrough_active, " -> ", active)
 	mr_passthrough_active = active
 	mr_opacity_level = level
 	if effect_controls != null and (changed or effect_controls.mr_visible != active):
