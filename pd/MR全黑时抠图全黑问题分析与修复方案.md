@@ -268,7 +268,7 @@ func _layer_alpha() -> bool:
 
 ## 6. 修复方案
 
-### 方案 B'：业界标准做法 —— 调暗相机层本身（Quest 首选）【已实施】
+### 方案 B'：业界标准做法 —— 调暗相机层本身（Quest 首选）【已实施，真机实测结论见第 8 节】
 
 > 实现：`xr_display.gd` 的 `_apply_passthrough_dim()`（`_set_background` 内优先调用）；滤镜可用时隐藏眼缓冲黑罩并禁用其合成层遮挡路径，不可用时回退原黑罩（含合成层保护）。
 > 取值（已对照 GodotVR/godot_openxr_vendors 插件源码及官方示例核实）：brightness ∈ **[-100, 100]**（-100 = 全黑），映射 `brightness = −100 × blackness`；**contrast 与 saturation 的中性值均为 1.0**——误传 0 会把对比度归零并去饱和，画面呈灰色（初版实现的灰屏根因）。插件没有 `set_style` 方法，相机不透明度如需控制应走 `set_texture_opacity_factor(1.0)`。
@@ -346,3 +346,30 @@ var dim := transparent and not keep_scenery and not preview and blackness > 0.00
 2. 打开 MR 透视，拖动「MR 透视程度」滑条从 1.0 到 0.0；
 3. 预期（方案 A 后）：level = 0 时背景全黑，但抠图人像区域保持正常显示、不再被压黑；
 4. 回归：非抠图视频、无 `XR_FB alpha_blend` 的设备路径、UI 可见性不受影响。
+
+---
+
+## 8. 实施与真机实测记录（2026-12-26，Quest 3，adb logcat 实证）
+
+### 8.1 vendor 路线实测结论
+
+| 手段 | 实测结果 |
+|---|---|
+| XR_FB BCS brightness | contrast/saturation 中性值为 **1.0**（误传 0 会把对比度归零并去饱和 → 灰屏，已修复）；brightness 即使到 **-100**（blackness=1，日志证实已拖到 0%）背景仍**不到纯黑**，且调节手感非线性 → 不能承担「全黑」语义 |
+| texture_opacity_factor | **可用**：普通视频与抠图（合成层）下均能调暗，只作用相机层、不遮挡视频。局限：opacity=0 时相机仍非纯黑（达不到全黑）。注：此前曾据「opacity=0 相机仍可见」误判为抠图下无效，经用户实测纠正——中间档调暗有效，仅全黑不达标 |
+| 重要副作用 | 调用 FB passthrough 接口会让 wrapper 拉起**显式 passthrough 层**（`PassthroughApiManager: PT is: ON numLayers: 1`）；**无追踪时 Guardian 查询空间锚点失败**（`ANCHOR_QUERY_FAILED, dialog`，avc denied oculus_tracking_prop）→ 系统弹「需要开启追踪」。历史版本无追踪可启动，正因为没有这条显式层路径 |
+
+### 8.2 当前代码状态
+
+- `xr_display.gd::_apply_passthrough_dim`：入口 `head_tracking_mode() != HeadTrackingMode.FULL_6DOF` 直接 return false——**无追踪（3DoF）完全不碰 FB passthrough 接口，不再触发追踪弹框**；FB 路径当前为 `set_texture_opacity_factor(1.0 - blackness)`；不可用时回退眼缓冲罩 `veil = dim and not layer and not bcs`。
+- `xr_display.gd::_passthrough_blackness`：由 gamma 2.2 改为**线性** `1.0 - level`（用户实测原映射手感非线性）。
+- `main.gd::_mr_passthrough_active`：与 `_session_controls_state().passthrough` 判定对齐——VR180 非抠图走 `_vr_passthrough_active()`，其余走 `display.mr_passthrough_active()`，修复 VR180 下 MR 调节按钮被隐藏/点击无效。
+- 诊断日志：`MRDIM:`（xr_display 调光链路 + player_menu 按钮点击分支）。
+
+### 8.3 未解决问题与后续确定性方向
+
+1. **全黑达不到**：BCS 与 opacity 均实测无法压到纯黑。**用户已放弃全黑需求**——在此前提下 FB（texture_opacity_factor）方案即为可用方案：普通视频与抠图下均可调暗、线性映射生效、不遮挡合成层视频；
+2. ~~抠图下调暗无效~~（结论已纠正，见 8.1）：抠图下 FB 调暗有效；
+3. 仅当未来重新要求「全黑」时才需要确定性替代方案（不依赖 vendor 滤镜语义）：
+   - 调光激活时让视频退出合成层、回眼缓冲渲染（`_layer_alpha()` 增加 mr_dimming 条件，main 在 preview/commit 时同步状态并触发 `open_local` 层重算），黑罩即可按原语义工作且不遮挡抠图；
+   - 或方案 B：-34 独立合成调暗层，alpha=blackness，视觉语义与黑罩完全一致、可全黑、可线性。
