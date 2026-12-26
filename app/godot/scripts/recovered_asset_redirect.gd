@@ -35,11 +35,15 @@ static func ensure_registered() -> void:
 		return
 	var map_path := RUNTIME_MAP_PATH if FileAccess.file_exists(RUNTIME_MAP_PATH) else EDITOR_MAP_PATH
 	if not FileAccess.file_exists(map_path):
+		push_error("[RecoveredAssetRedirect] map not found: %s — 所有引用 .png/.jpg/.ogg 的场景贴图/音频将丢失，请检查 export_presets.cfg 的 include_filter 是否包含 data/recovered_asset_map.json" % RUNTIME_MAP_PATH)
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(map_path))
 	if parsed is Dictionary:
 		ResourceLoader.add_resource_format_loader(LegacyPathLoader.new(parsed), true)
 		_registered = true
+		print("[RecoveredAssetRedirect] loaded %d mappings from %s" % [parsed.size(), map_path])
+	else:
+		push_error("[RecoveredAssetRedirect] map is not a Dictionary: %s" % map_path)
 
 func _enter_tree() -> void:
 	ensure_registered()

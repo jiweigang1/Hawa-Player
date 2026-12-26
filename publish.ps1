@@ -11,6 +11,28 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Assert-ApkContains {
+    param([string]$Apk, [string[]]$Required)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Apk)
+    try {
+        $names = @($zip.Entries | ForEach-Object { $_.FullName })
+        $missing = @()
+        foreach ($r in $Required) {
+            if ($names -notcontains $r) { $missing += $r }
+        }
+        if ($missing.Count -gt 0) {
+            $msg = "APK is missing required runtime assets (fix export_presets.cfg include_filter):"
+            foreach ($m in $missing) { $msg += [Environment]::NewLine + '  - ' + $m }
+            throw $msg
+        }
+        Write-Output ("==> APK asset check passed ({0} required entries present)" -f $Required.Count)
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 $totalWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
 $workspace = $PSScriptRoot
@@ -41,6 +63,18 @@ if (-not $LaunchOnly) {
     $bt = Join-Path $ToolRoot 'android-sdk/build-tools/36.1.0'
     & (Join-Path $bt 'apksigner.bat') verify $ApkPath
     if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed: $ApkPath" }
+
+    # Verify required runtime assets are packaged. Catches export_presets.cfg include_filter regressions
+    # (e.g. recovered_asset_map.json missing -> all scene textures/audio fail to load at runtime).
+    Assert-ApkContains -Apk $ApkPath -Required @(
+        'assets/data/recovered_asset_map.json',
+        'assets/data/experience.dat',
+        'assets/data/release_notes.json',
+        'assets/environments/grand_cinema/manifest.json',
+        'assets/environments/scope_cinema/manifest.json',
+        'assets/environments/studio_cinema/manifest.json',
+        'assets/environments/vhs_cinema/manifest.json'
+    )
 }
 
 function Get-AdbDevices {
