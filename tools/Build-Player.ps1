@@ -134,6 +134,20 @@ if ($LASTEXITCODE -ne 0) { throw 'Chinese keyboard lexicon is missing or stale.'
 & "$PSScriptRoot\Assert-NarrationPackaged.ps1"
 & "$PSScriptRoot\Assert-VideoDepthModels.ps1" -Workspace $workspace
 & "$PSScriptRoot\Assert-TextProtectionModel.ps1" -Workspace $workspace
+# studio.res is generated locally (docs/EXTERNAL_RESOURCES.md) and not tracked in git;
+# without it the imported-model shaders lose their scene_studio global uniform and render untextured.
+$studioLightPath = Join-Path $workspace 'app\godot\environments\model_light\studio.res'
+if (-not (Test-Path -LiteralPath $studioLightPath -PathType Leaf) -or (Get-Item -LiteralPath $studioLightPath).Length -le 0) {
+    throw 'Studio light resource is missing: app/godot/environments/model_light/studio.res. Generate it first: python tools/scene_import/build_studio_light.py build/scene_import/studio, then godot --headless --path app/godot --xr-mode off --script tools/scene_import/pack_studio_light.gd -- "$PWD/build/scene_import/studio"'
+}
+# Recovered .res stubs must not embed machine-local absolute load_path entries;
+# Quest cannot open D:/... paths, so every texture/audio in those scenes silently drops out.
+$absoluteResPaths = Get-ChildItem -LiteralPath (Join-Path $workspace 'app\godot') -Recurse -Filter '*.res' -File |
+    Where-Object { $_.FullName -notmatch '[\\/]android[\\/]build[\\/]' } |
+    Select-String -Pattern '[A-Za-z]:[\\/][^"]{0,200}vendor[\\/]recovered[\\/]godot' -List
+if ($absoluteResPaths) {
+    throw "Recovered .res stubs still embed absolute paths (Quest will render them untextured): $($absoluteResPaths[0].Path)"
+}
 # Gradle outputs, Godot's import cache and evidence paths belong to one checkout.
 # Concurrent builds can otherwise package another run's plugin or overwrite its tests.
 $buildMutex = [Threading.Mutex]::new($false, 'Local\VRPassthroughPlayer-Build')
