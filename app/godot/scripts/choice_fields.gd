@@ -218,25 +218,26 @@ func shares(row: Dictionary, title: String, width: float) -> bool:
 		if same(row.value, option.value): chosen = _option_label(option)
 	return name + menu.text_width(chosen, menu.TEXT_BODY) * 0.84 <= width - 0.171
 
-## How wide a name is in the language it is longest in, so a setting is the same control in all of them.
+## How wide a name is in the language it is longest in, of those sharing their widths (I18n.width_ids).
 static var _names := {}
 func _longest_name(text: String) -> float:
 	var known: String = menu.I18n.language + text
 	if not _names.has(known):
-		var source: Variant = menu.I18n.translations.get(menu.I18n.language, {}).find_key(text)
+		var source: Variant = menu.I18n.texts(menu.I18n.language).find_key(text)
 		_names[known] = _widest([{"label": text if source == null else source}])
 	return _names[known]
 
-## The longest label in any language, so a setting is the same control in all of them.
+## The longest label in any language that shares its widths with the one on show, so a setting is the
+## same control in all of those; a language on its own never widens theirs.
 static var _widths := {}
 func _widest(options: Array) -> float:
-	var key := "|".join(options.map(func(option): return str(option.label)))
+	var languages: Array = menu.I18n.width_ids()
+	var key := str(languages[0]) + "|" + "|".join(options.map(func(option): return str(option.label)))
 	if not _widths.has(key):
 		var widest := 0.0
 		for option in options:
-			widest = maxf(widest, menu.text_width(str(option.label), menu.TEXT_BODY))
-			if not option.get("literal", false):
-				for language in menu.I18n.translations: widest = maxf(widest, menu.text_width(str(menu.I18n.translations[language].get(option.label, option.label)), menu.TEXT_BODY))
+			if option.get("literal", false): widest = maxf(widest, menu.text_width(str(option.label), menu.TEXT_BODY)); continue
+			for language in languages: widest = maxf(widest, menu.text_width(str(menu.I18n.texts(language).get(option.label, option.label)), menu.TEXT_BODY))
 		_widths[key] = widest
 	return _widths[key]
 
@@ -366,7 +367,15 @@ func field(parent: Node3D, row: Dictionary, centre: Vector2, width: float, heigh
 			popup["field_ends"] = Vector2(point.x - width * 0.5, point.x + width * 0.5)
 			if row.get("align_right", false): anchor.x += (width - float(row.get("width", 0.72))) * 0.5
 
-# A wide invisible hit target surrounds the rail; graphics follow the button's plane.
+# A single available value still has a position, but no draggable range.
+static func _slider_fraction(span: Vector3, value: float) -> float:
+	return 0.0 if span.x == span.y else clampf(inverse_lerp(span.x, span.y, value), 0, 1)
+
+static func _same_step(span: Vector3, a: float, b: float) -> bool:
+	# Relative tolerance alone can swallow a whole step on large counters.
+	return is_equal_approx(a, b) and (span.z <= 0 or absf(a - b) < span.z * 0.5)
+
+# A wide invisible hit target surrounds the rail. Graphics follow the button's plane.
 func _slider(parent: Node3D, row: Dictionary, centre: Vector2, width: float, height: float) -> void:
 	var reset_width := 0.08 if row.has("reset_value") else 0.0
 	var nudge_sides: bool = row.get("nudge_sides", false) and row.has("nudge_step")
@@ -385,6 +394,9 @@ func _slider(parent: Node3D, row: Dictionary, centre: Vector2, width: float, hei
 	button.node.material_override.set_shader_parameter("surface_color", button.base_color)
 	var node: MeshInstance3D = button.node
 	var left := -field_width / 2 + 0.015
+	if row.span.x == row.span.y:
+		_refuse({"disabled": true})
+		targets[target].disabled = true
 	var worded: bool = row.get("midpoint", false) and not row.get("plain_midpoint", false)
 	var y := -0.008 if worded else 0.0
 	var rail: MeshInstance3D = menu._quad(Vector2(rail_width, 0.007), Vector3(left + rail_width / 2, y, 0.004), UiTheme.color("track"), 14)
@@ -402,10 +414,10 @@ func _slider(parent: Node3D, row: Dictionary, centre: Vector2, width: float, hei
 	if row.has("tick"): ticks = [row.tick]
 	for tick in ticks:
 		var mark: MeshInstance3D = menu._quad(Vector2(0.003, 0.023),
-			Vector3(left + rail_width * clampf(inverse_lerp(row.span.x, row.span.y, float(tick)), 0, 1), y, 0.005), UiTheme.color("knob"), 16)
+			Vector3(left + rail_width * _slider_fraction(row.span, float(tick)), y, 0.005), UiTheme.color("knob"), 16)
 		menu._style_slider_marker(mark)
 		node.add_child(mark)
-	var knob: MeshInstance3D = menu._quad(Vector2(0.022, 0.022), Vector3(left, y, 0.006), UiTheme.color("knob"), 17)
+	var knob: MeshInstance3D = menu._quad(Vector2(0.022, 0.022), Vector3(left, y, 0.006), UiTheme.color("knob") if button.enabled else menu.MUTED, 17)
 	menu._style_slider_marker(knob)
 	node.add_child(knob)
 	var label: Label3D = node.get_child(0)
@@ -457,7 +469,7 @@ func _refresh_slider(target: int, value: float) -> void:
 	if not sliders.has(target): return
 	var slider: Dictionary = sliders[target]
 	slider.value = value
-	var fraction := clampf(inverse_lerp(slider.span.x, slider.span.y, value), 0, 1)
+	var fraction := _slider_fraction(slider.span, value)
 	var filled := absf(fraction - slider.origin)
 	slider.fill.visible = filled > 0.0
 	slider.fill.mesh.size.x = maxf(0.001, filled * slider.width)
@@ -475,7 +487,7 @@ func _refresh_slider(target: int, value: float) -> void:
 	var times: float = slider.get("times", 0.0)
 	if times > 0.0: slider.label.text += " · ×" + _short_number(times * value / 100.0)
 	if slider.has("reset"):
-		slider.reset.enabled = not same(value, slider.reset_value)
+		slider.reset.enabled = slider.span.x != slider.span.y and not _same_step(slider.span, value, slider.reset_value)
 		if slider.get("reset_when_changed", false):
 			slider.reset.node.visible = slider.reset.enabled
 			slider.reset.node.set_meta("idle", not slider.reset.enabled)
@@ -549,7 +561,7 @@ func _preview_slider(point: Vector3) -> void:
 		previewed.emit(str(capture.item.key), range_value)
 		return
 	var value := clampf(snappedf(lerpf(span.x, span.y, fraction), span.z), span.x, span.y)
-	if capture.has("value") and is_equal_approx(capture.value, value): return
+	if capture.has("value") and _same_step(span, capture.value, value): return
 	capture.value = value
 	_refresh_slider(int(capture.target), value)
 	previewed.emit(str(capture.item.key), _scoped_value(capture.item, value))
@@ -681,13 +693,14 @@ static func _nudge_value(item: Dictionary) -> float:
 func action(target: int) -> bool:
 	if not targets.has(target): return false
 	var item: Dictionary = targets[target]
+	# Disabled rows still participate in ray hits for their tooltips. Check again
+	# on release, including actions invoked directly by the player.
+	if item.kind in ["open", "choose", "nudge", "reset"] and not menu._buttons.any(func(button): return button.target == target and button.enabled): return true
 	match item.kind:
 		"nudge":
-			if not menu._buttons.any(func(button): return button.target == target and button.enabled): return true
 			changed.emit(str(item.key), _scoped_value(item, _nudge_value(item)))
 			menu.refresh()
 		"reset":
-			if not menu._buttons.any(func(button): return button.target == target and button.enabled): return true
 			changed.emit(str(item.key), _scoped_value(item, item.value))
 			menu.refresh()
 		"open":
@@ -714,6 +727,7 @@ func press_hit(hand: String, hit: Dictionary) -> bool:
 			reset(); menu.refresh()
 			return target >= 100 or target < 0 # Consume outside content presses; navigation can proceed.
 		return false
+	if targets[target].get("disabled", false) or (targets[target].get("row", false) and not hit.get("enabled", true)): return true
 	capture = {"hand": hand, "target": target, "scope": scope, "item": targets[target].duplicate(true),
 		"point": menu.control_point(hit), "plane": menu.control_plane(target), "offset": offset, "moved": false}
 	if capture.item.kind in ["slider", "range_slider"]:

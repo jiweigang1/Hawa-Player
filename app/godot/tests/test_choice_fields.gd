@@ -60,9 +60,10 @@ func _run() -> void:
 	menu.release_pointer("right_hand", point, -menu.global_basis.z, true)
 	check(menu.choices.opened.is_empty(), "Other hand cannot open a captured dropdown")
 	menu.release_pointer("left_hand", point, -menu.global_basis.z, true)
-	check(menu.choices.opened == "language" and menu.choices.popup.choices.size() == 5, "Opening reveals the five languages")
+	check(menu.choices.opened == "language" and menu.choices.popup.choices.size() == I18n.choices().size(), "Opening reveals every language")
 	menu.stick_scroll(-1.0, 0.5)
 	check(events.is_empty(), "Stick scrolling never chooses a language")
+	menu.stick_scroll(1.0, 0.5)
 	var language_id := target(menu, "language", "zh")
 	point = origin(menu, language_id)
 	menu.press_pointer("left_hand", point, -menu.global_basis.z, true)
@@ -79,9 +80,10 @@ func _run() -> void:
 	menu.release_pointer("left_hand", point, -menu.global_basis.z, true)
 	check(events.size() == 1 and menu.choices.capture.is_empty() and menu.choices.opened.is_empty(), "Tab switch cancels old dropdown ownership and stale release")
 	check(menu.rows[0].key == "seek_mode" and menu.rows[0].choices.size() == 2 and menu.rows[1].key == "seek_step_seconds"
-			and menu.rows.slice(2).map(func(row): return row.settings_page) == ["output", "depth", "alpha", "subtitles", "placement", "listening"],
-			"Video starts with quick seek controls and its pages")
-	check(menu.choices.targets.values().all(func(item): return item.get("key", "") in ["seek_mode", "seek_step_seconds"]),
+			and menu.rows[2].key == "hold_speed" and menu.rows[2].choices.size() == 3
+			and menu.rows.slice(3).map(func(row): return row.settings_page) == ["matching", "output", "depth", "alpha", "subtitles", "placement", "listening"],
+			"Video starts with quick seek and hold speed controls before its pages")
+	check(menu.choices.targets.values().all(func(item): return item.get("key", "") in ["seek_mode", "seek_step_seconds", "hold_speed"]),
 			"Links to pages carry no hidden ray controls")
 	tap(menu, page_target(menu, "output"))
 	check(setting_row(menu, "hdr_to_sdr").value == "on" and setting_row(menu, "output_width").compact

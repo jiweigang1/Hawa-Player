@@ -131,6 +131,7 @@ const MODE_PROJECTION := 130
 const MODE_STEREO := 140
 const MODE_LENS := 150
 const MODE_FS3D := MODE_STEREO + 7
+const MODE_RECHECK := 157
 ## The video's own Alpha mask: a separate switch beside the projection choices.
 const MODE_PACKED := 158
 const MODE_REUSE := 159
@@ -320,6 +321,12 @@ var _picture_drawn: Array = []
 var _interpolation_label: Label3D
 ## The 2D to 3D settings fold under one header above Alpha's, closed each time like it.
 const DEPTH_GROUP := 462
+const SkipRange := preload("res://scripts/skip_range.gd")
+const SKIP_RANGE := 660 # the row leading to the page below
+const SKIP_INTRO := 661
+const SKIP_OUTRO := 662
+const SKIP_INTRO_HERE := 663
+const SKIP_OUTRO_HERE := 664
 const ALPHA_TUNING := 658
 const DEPTH_FOREGROUND := 463
 const DEPTH_GROUP_SETTINGS := ["video_auto_3d", "depth_render", "depth_edge_steady", "depth_edge_fade", "depth_motion", "depth_full_size", "depth_backend"]
@@ -342,6 +349,7 @@ const PICTURE_UPSCALE_HINT := "Shows low-resolution video enlarged, with cleaner
 const PICTURE_UPSCALE_LEVELS := {1: "Balanced: this video is shown enlarged from %d×%d to %d×%d, twice its size at most. Cleaner edges at a lighter load than Maximum.", 2: "Maximum: this video is shown enlarged from %d×%d to %d×%d. The cleanest edges; uses more battery and the headset runs warmer."}
 const PICTURE_DENOISE_HINT := "Evens out compression noise and blotches before sharpening; suits old and low-bitrate video. Set too high it wipes out fine detail such as skin and fabric."
 const PICTURE_INTERPOLATION_HINT := "Draws the pictures between a film's frames, so 24 to 30 fps video moves smoothly. Fast motion and text over moving pictures can smear. Uses more battery and the headset runs warmer."
+const PICTURE_INTERPOLATION_LIMIT_HINT := "Turn off to interpolate at the display refresh rate."
 const PICTURE_UPSCALE_STOPPED := "The headset could not keep up, so super resolution stopped for this video. Choose a level to try again."
 const PICTURE_INTERPOLATION_STOPPED := "The headset could not keep up, so frame interpolation stopped. Turn it on to try again."
 const PICTURE_INTERPOLATION_BLOCKERS := {
@@ -352,8 +360,12 @@ const PICTURE_INTERPOLATION_BLOCKERS := {
 	"load": "The headset could not draw the pictures in between in time for this video.",
 	"anime4k": "Not available while Anime4K is on.",
 	"sharp": "Not available while Sharp display is on.",
+	"compatible": "Not available while Web and video display is Compatible.",
 	"runtime": "This headset does not report its display timing, which the pictures in between are paced by."}
-## The plugins tab: Anime4K's modes and tiers, and why it cannot run on the video on show.
+## The plugins tab and the reasons an effect cannot run on the current video.
+const PICTURE_PERSPECTIVE_HINT := "When you zoom out in VR180, this straightens lines such as door frames and rooflines in front of you. Lines near the edges may still curve."
+const PICTURE_PERSPECTIVE_CONFLICTS := {"lock": "Space lock", "upscale": "Super resolution",
+	"interpolation": "Frame interpolation (Beta)", "denoise": "Denoise", "anime4k": "Anime4K"}
 const PICTURE_ANIME4K_HINT := "Anime4K: sharpens and enlarges the line art of 2D cartoons and anime. When on, it takes the place of super resolution and denoising."
 const PICTURE_ANIME4K_MODES := ["A", "B", "C"]
 const PICTURE_ANIME4K_HINTS := ["Mode A: restores blurred, compressed lines, then enlarges. Suits most anime.",
@@ -366,6 +378,7 @@ const PICTURE_ANIME4K_BLOCKERS := {
 	"hdr": "Not available for HDR video.",
 	"load": "Stopped for this video: the headset could not keep up.",
 	"sharp": "Not available while Sharp display is on.",
+	"compatible": "Not available while Web and video display is Compatible.",
 	"unsupported": "This headset's GPU cannot run Anime4K."}
 const PICTURE_ANIME4K_TOO_HEAVY := "Too heavy for this video's resolution."
 const PICTURE_ANIME4K_C_SIZE := "Mode C enlarges, and this video is already large."
@@ -382,6 +395,7 @@ const PICTURE_MONO_REPLACES := "Monochrome film is on: the picture is black and 
 const PICTURE_UPSCALE_FULL := {false: "This video is already %d×%d: flat video is enlarged up to 4K, so there is nothing to enlarge.", true: "This video is already %d×%d: VR video is enlarged up to 6K, so there is nothing to enlarge."}
 ## The three Alpha sliders fold under one header, as in the library's video settings; closed each time.
 var _alpha_expanded := false # the AI passthrough tab
+var _skip_open := false # the page of the opening and ending to skip
 var _alpha_tuning := false # the page behind it
 var _depth_expanded := false # the 2D to 3D tab
 const EYE_BUFFER_NOTE := 7000
@@ -550,6 +564,7 @@ var _duration: Label3D
 var _progress: MeshInstance3D
 var _thumb: MeshInstance3D
 var _seek_origin: MeshInstance3D
+var _skip_marks := [] # [part that is skipped, tick at its edge] for the opening and the ending
 var _modes: Dictionary = {} # bar button target -> its mode caption
 var _mode_open := false
 var _bar_drawn := "" # what decides the bar's buttons (clone voice, projection) when it was drawn
@@ -896,6 +911,7 @@ func _close_group_page() -> bool:
 		_finish_adjustment()
 		_picture_advanced = false; _grade_page = 0
 	elif section == 1 and _adjustment.is_empty() and _alpha_tuning: _alpha_tuning = false
+	elif setting_skip_range(): _finish_adjustment(); _skip_open = false
 	else: return false
 	choices.reset()
 	return true
@@ -965,7 +981,7 @@ func dismiss() -> void:
 	_seek_preview = -1
 	_finish_adjustment()
 	_adjustment = ""
-	_alpha_expanded = false; _alpha_tuning = false
+	_alpha_expanded = false; _alpha_tuning = false; _skip_open = false
 	_depth_expanded = false
 	_subtitle_open = false
 	_subtitle_detail = ""
@@ -991,7 +1007,7 @@ func _reset_navigation() -> void:
 	_seek_preview = -1
 	_finish_adjustment()
 	_adjustment = ""
-	_alpha_expanded = false; _alpha_tuning = false
+	_alpha_expanded = false; _alpha_tuning = false; _skip_open = false
 	_depth_expanded = false
 	_subtitle_open = false
 	_subtitle_detail = ""
@@ -1045,21 +1061,23 @@ func _refresh_values() -> void:
 		_depth_boost = true
 		refresh()
 		return
-	if editing_picture() and _picture_drawn != _picture_key() and _adjust_hand.is_empty():
+	# Until the exit popup closes, values change in place; the keys below then still differ.
+	var redraws_wait: bool = app_actions.in_use()
+	if not redraws_wait and editing_picture() and _picture_drawn != _picture_key() and _adjust_hand.is_empty():
 		refresh()
 		return
 	if is_instance_valid(_interpolation_label):
 		_interpolation_label.text = _interpolation_caption()
-	if _adjustment in ["screen", "stereo_view"] and _settings_drawn != _settings_key():
+	if not redraws_wait and _adjustment in ["screen", "stereo_view"] and _settings_drawn != _settings_key():
 		_finish_adjustment()
 		if _adjustment == "stereo_view" and not _enabled("stereo_view"): _adjustment = ""
 		refresh()
 		return
 	# The bar stays under the settings popup: it redraws when its own buttons change.
-	if _bar_drawn != _bar_key() and _adjust_hand.is_empty():
+	if not redraws_wait and _bar_drawn != _bar_key() and _adjust_hand.is_empty():
 		refresh()
 		return
-	if (section in [1, 2] or _failure_open) and _adjustment.is_empty() and _settings_drawn != _settings_key():
+	if not redraws_wait and (section in [1, 2] or _failure_open) and _adjustment.is_empty() and _settings_drawn != _settings_key():
 		refresh()
 		return
 	for button in _buttons:
@@ -1136,7 +1154,6 @@ func _process(_delta: float) -> void:
 	FrameTimer.stop("menu.player_process", _ft)
 
 func _process_menu() -> void:
-	tick_invites()
 	_apply_held_choice()
 	_repeat_nudge()
 	_sync_adjust_clear()
@@ -1190,6 +1207,7 @@ func _draw_menu() -> void:
 	_progress = null
 	_thumb = null
 	_seek_origin = null
+	_skip_marks.clear()
 	_elapsed = null
 	_duration = null
 	_status = null
@@ -1275,7 +1293,7 @@ func _settings_popup() -> bool:
 	return true
 
 func _slider_geometry() -> Dictionary:
-	return cards.slider(0.34 if editing_picture() else 0.36)
+	return cards.slider(0.34 if editing_picture() else 0.52 if setting_skip_range() else 0.36)
 
 ## Bar controls (100+) stay active under the settings popup; settings tiles use SETTINGS_TILE.
 func _bar_target(target: int) -> bool:
@@ -1307,7 +1325,8 @@ func _picture_key() -> Array:
 	return [_state.get("picture_quality"), _state.get("picture_quality_supported"), _state.get("picture_quality_available"),
 		_state.get("picture_quality_blocker"), _state.get("grade_curves_locked"), _state.get("picture_upscale_sizes"),
 		_state.get("picture_upscale_available"), _state.get("picture_denoise"), _state.get("picture_upscale"), _state.get("picture_upscale_blocker"),
-		_state.get("picture_interpolation"), _state.get("picture_interpolation_blocker"),
+		_state.get("picture_interpolation"), _state.get("picture_interpolation_limit", true), _state.get("picture_interpolation_blocker"),
+		_state.get("picture_perspective"), _state.get("picture_perspective_blocker"),
 		_state.get("picture_anime4k"), _state.get("picture_anime4k_mode"), _state.get("picture_anime4k_tier"), _state.get("picture_anime4k_blocker"), _state.get("picture_anime4k_tiers"),
 		_state.get("picture_mono"), _state.get("picture_mono_style"), _state.get("picture_mono_grain"),
 		_state.get("picture_source"), _state.get("picture_clear_available"), _state.get("reuse_last_picture"), _state.get("picture_inherit_available")]
@@ -1317,6 +1336,7 @@ func _open_picture_controls() -> void:
 	_adjustment = "picture"
 	# A plugin on: the panel opens on the plugins tab, where its settings are.
 	var plugged: bool = _state.get("picture_anime4k", false) or _state.get("picture_mono", false)
+	plugged = plugged or (_state.get("picture_perspective", false) and _state.get("picture_perspective_blocker", "hidden") != "hidden")
 	_picture_tab = (2 if plugged else 0) if _state.get("picture_quality_supported", false) else 1
 	_picture_advanced = false
 	_grade_page = 0
@@ -1450,7 +1470,7 @@ func _open_settings_tab(target: int) -> void:
 	section = 2 if target == 12 else 1
 	if target == SCREEN_SETTINGS and _adjustment != "screen": _expanded_screen_group = SCREEN_PLACEMENT_GROUP
 	_adjustment = "screen" if target == SCREEN_SETTINGS else ""
-	_depth_expanded = target == DEPTH_GROUP; _alpha_expanded = target == ALPHA_GROUP; _alpha_tuning = false
+	_depth_expanded = target == DEPTH_GROUP; _alpha_expanded = target == ALPHA_GROUP; _alpha_tuning = false; _skip_open = false
 	refresh()
 
 func _tab_strip(tabs: Array, from: float, to: float, y: float) -> void:
@@ -1639,6 +1659,9 @@ func _draw_bar_shortcuts(show_bookmarks: bool) -> void:
 	if _state.get("has_video", false) and _cast_allowed("color_grade"):
 		var picture := Vector2(_picture_button_x(), 0.215)
 		_round(PICTURE_OPEN, "adjust", picture, 0.08, true, _adjustment == "picture", I18n.t("Picture quality & color"))
+		if _quality_on():
+			_mark_active(_buttons.back())
+			_tips[PICTURE_OPEN] += "\n" + I18n.t("Picture quality mode") + ": " + I18n.t("On")
 		# Bilibili web playback or a validated companion file.
 		if _state.get("danmaku", {}).get("available", false): _draw_danmaku_button(picture + Vector2(0.14, 0.0))
 	if _state.get("audio_play_during_video", false):
@@ -1685,7 +1708,7 @@ func _draw_danmaku() -> void:
 		var title: String = ["360° surround", "Vertical rain"][index]
 		_button(DANMAKU_MODE + index, I18n.t(title), Vector2(x + (index - 0.5) * 0.279, top - 0.115),
 			Vector2(0.264, 0.053), true, "", state.mode == index)
-	_danmaku_row_title("Danmaku density", x, top - 0.184)
+	_danmaku_row_title("Danmaku density", x, top - 0.184, -0.041)
 	for index in range(3):
 		var title: String = ["Low", "Medium", "High"][index]
 		_button(DANMAKU_DENSITY + index, I18n.t(title), Vector2(x + 0.006 + index * 0.105, top - 0.184),
@@ -1695,7 +1718,7 @@ func _draw_danmaku() -> void:
 		Vector2(0.13, 0.05), true, "", state.cover_screen)
 	var y := top - 0.322
 	if outside and state.mode == 0:
-		_danmaku_row_title("Placement", x, y)
+		_danmaku_row_title("Placement", x, y, -0.073)
 		choices.field(null, {"key": "danmaku_ring_position", "value": state.get("ring_position", "around"),
 			"dropdown": true, "width": 0.59, "choices": [
 				{"label": "Around the picture", "value": "around"},
@@ -1766,9 +1789,11 @@ func _draw_danmaku_page(state: Dictionary, enabled: bool, outside: bool) -> void
 	choices.bounds = Vector2(POPUP_BOTTOM, top + 0.06)
 	choices.finish()
 
-func _danmaku_row_title(title: String, x: float, y: float) -> void:
+## [to]: where the row's control begins.
+func _danmaku_row_title(title: String, x: float, y: float, to: float = 0.137) -> void:
 	var label := _label(I18n.t(title), Vector3(x - 0.264, y, 0.004), TEXT_BODY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_fit_label(label, to + 0.264 - 0.01)
 
 func danmaku_exclusions() -> Array[Dictionary]:
 	var areas: Array[Dictionary] = [{"pose": global_transform, "rect": _bar_bounds()}]
@@ -3067,7 +3092,7 @@ func _bar_key() -> String:
 	return str(_state.get("subtitle_search_revision", 0)) + ":" + _bar_content_key()
 
 func _bar_content_key() -> String:
-	return str([_state.get("danmaku", {}), _state.get("hand_lock_available", false), _state.get("subtitle_encoding_row", {}), _state.get("audio_play_during_video", false), _state.get("audio_current", ""), _state.get("audio_title", ""), _state.get("audio_paused", true), _state.get("audio_active", false),
+	return str([_quality_on(), _state.get("danmaku", {}), _state.get("hand_lock_available", false), _state.get("subtitle_encoding_row", {}), _state.get("audio_play_during_video", false), _state.get("audio_current", ""), _state.get("audio_title", ""), _state.get("audio_paused", true), _state.get("audio_active", false),
 		_state.get("narration_voice_kind", "preset"), _state.get("narration_custom_voice", ""), _state.get("narration_personal_voices", []), _state.get("narration_voice_warning", ""), _state.get("narration_preview_status", ""), _state.get("narration_clone_state", {}).get("revision", 0)]) + _base_bar_key() + str([_mr_open, _state.get("mr_passthrough_active", false)])
 
 func _base_bar_key() -> String:
@@ -3263,19 +3288,28 @@ func _draw_chroma_panel(top_right: Vector2) -> void:
 func _draw_reuse_mode(y: float) -> void:
 	var on := bool(_state.get("reuse_last_mode", false))
 	_decoration(Vector2(1.08, 0.001), Vector2(0, y + 0.042), Color(MUTED, 0.25))
-	_button(MODE_REUSE, "", Vector2(0, y), Vector2(1.08, 0.066))
+	var recheck := str(_state.get("mode_match", ""))
+	var inset := 0.0
+	if not recheck.is_empty():
+		inset = 0.14
+		var label := "Checking…" if recheck == "Checking video frames" else "Retry detection" if recheck == "No clear match" else "Recheck"
+		_button(MODE_RECHECK, _fit_title(I18n.t(label), "", 0.23, TEXT_BODY), Vector2(-0.41, y),
+			Vector2(0.26, 0.06), recheck != "Checking video frames")
+		_tips[MODE_RECHECK] = I18n.t("Check the current frames again. A clear match replaces this video's saved mode.")
+	# Keep the original switch and caption anchors. Only the hit area on the left changes.
+	_button(MODE_REUSE, "", Vector2(inset, y), Vector2(1.08 - 2.0 * inset, 0.066))
 	var button: Dictionary = _buttons.back()
 	button.base_color = Color(TILE, 0.0)
 	var caption: Label3D = button.node.get_child(0)
-	caption.text = _fit_title(I18n.t(_reuse_mode_title()), "", 0.9, TEXT_BODY)
+	caption.text = _fit_title(I18n.t(_reuse_mode_title()), "", 0.9 - 2.0 * inset, TEXT_BODY)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	caption.position.x = 0.39 # Fixed gap before the switch; longer translations extend left.
+	caption.position.x = 0.39 - inset
 	set_label_size(caption, TEXT_BODY)
 	if cards.on():
-		choices._switch_pill(button.node, 0.465, on)
+		choices._switch_pill(button.node, 0.465 - inset, on)
 		_tips[MODE_REUSE] = I18n.t(_reuse_mode_hint())
 		return
-	var rail := _quad(Vector2(0.09, 0.038), Vector3(0.465, 0, 0.004), SELECTED if on else TILE, 13)
+	var rail := _quad(Vector2(0.09, 0.038), Vector3(0.465 - inset, 0, 0.004), SELECTED if on else TILE, 13)
 	rail.material_override.set_shader_parameter("corner_radius", 0.019)
 	button.node.add_child(rail)
 	var knob := _quad(Vector2(0.028, 0.028), Vector3(0.024 if on else -0.024, 0, 0.002), ACCENT if on else MUTED, 14)
@@ -3349,6 +3383,9 @@ func _slider_row(target: int, key: String, title: String, span: Vector3, tick: f
 
 ## What is used while watching. The two effects with many rows each have a tab of their own.
 func _draw_playback_page() -> void:
+	if setting_skip_range():
+		_draw_skip_page()
+		return
 	var rows := []; var links := []
 	for operation: String in OPERATIONS[1]:
 		if operation in DEPTH_GROUP_SETTINGS or (operation not in SWITCH_SETTINGS and not _cast_allowed(operation)): continue
@@ -3359,6 +3396,8 @@ func _draw_playback_page() -> void:
 			continue
 		var index: int = OPERATIONS[1].find(operation)
 		links.append([func(y: float) -> void: cards.link(SETTINGS_TILE + index, I18n.t(HEADINGS[index]), y, _caption(operation), "next", _enabled(operation)), 2])
+	if _skip_state().get("available", false):
+		links.append([func(y: float) -> void: cards.link(SKIP_RANGE, I18n.t("Skip intro and outro"), y, _skip_caption()), 2])
 	rows = links + rows
 	if _cast_allowed("playback_speed"): rows.append(_slider_row(453, "playback_speed", "Playback speed", Vector3(0.25, 3.0, 0.05), 1.0, "1×"))
 	var y := _settings_page()
@@ -3369,6 +3408,34 @@ func _draw_playback_page() -> void:
 	var first := y + SETTINGS_ROW * 0.5
 	cards.pitch = cards.fit_pitch(rows, first - POPUP_BOTTOM - 0.045, SETTINGS_ROW)
 	cards.flow(rows, first - cards.pitch * 0.5)
+	_finish_settings_page()
+
+func _skip_state() -> Dictionary: return _state.get("skip_range", {})
+
+func setting_skip_range() -> bool:
+	return _skip_open and _settings_open() and section == 1 and _adjustment.is_empty() and not _subtitle_open and _skip_state().get("available", false)
+
+func _skip_caption() -> String:
+	if not _skip_state().get("enabled", false): return I18n.t("Off")
+	return _time(int(_state.get(SkipRange.INTRO, 0)) * 1000) + " / " + _time(int(_state.get(SkipRange.OUTRO, 0)) * 1000)
+
+## The time line under the page shows both ends move.
+func _draw_skip_page() -> void:
+	var top := _settings_frame()
+	var skip := _skip_state()
+	_settings_heading("Skip intro and outro", top, SKIP_RANGE)
+	cards.open(-0.51, 0.51, SETTINGS_ROW)
+	var span := Vector3(0, SkipRange.LONGEST_S, 1)
+	var rows := [[func(y: float) -> void: _field_row(SkipRange.SCOPES[skip.get("scope", "video")], {"key": SkipRange.SWITCH, "value": skip.get("enabled", false),
+			"choices": [{"value": false, "label": "Off"}, {"value": true, "label": "On"}]}, y), 1],
+		[func(y: float) -> void: _adjustment_row(SKIP_INTRO, SkipRange.INTRO, "Intro", span, y), 1],
+		[func(y: float) -> void: _adjustment_row(SKIP_OUTRO, SkipRange.OUTRO, "Outro", span, y), 1]]
+	for end: Array in [[SKIP_INTRO_HERE, "Intro ends here", "intro_here", "Only within the first %d minutes"], [SKIP_OUTRO_HERE, "Outro starts here", "outro_here", "Only within the last %d minutes"]]:
+		rows.append([func(y: float) -> void:
+			var able: bool = int(skip.get(end[2], -1)) >= 0
+			cards.link(end[0], I18n.t(end[1]), y, "", "", able)
+			if not able: _tips[end[0]] = I18n.t(end[3]) % (SkipRange.LONGEST_S / 60), 2])
+	cards.flow(rows, top - SETTINGS_HEAD - SETTINGS_ROW * 0.5)
 	_finish_settings_page()
 
 func _draw_depth_page() -> void:
@@ -3508,6 +3575,13 @@ func _picture_switch(title: String, key: String, value: bool, hint: String, y: f
 	cards.setting(I18n.t(title), {"key": key, "value": value, "switch": true, "choices": [], "hint": hint, "enabled": enabled}, y)
 	return cards.named
 
+## The mode is on and working on the film on show.
+func _quality_on() -> bool:
+	return _state.get("picture_quality", false) and _state.get("picture_quality_available", false)
+
+func _perspective_on() -> bool:
+	return _quality_on() and _state.get("picture_perspective", false) and _state.get("picture_perspective_blocker", "hidden") == ""
+
 func _picture_quality_switch(y: float) -> void:
 	var available: bool = _state.get("picture_quality_available", false)
 	var on: bool = available and _state.get("picture_quality", false)
@@ -3537,18 +3611,23 @@ func _picture_quality_rows() -> Array:
 	var full := I18n.t(PICTURE_UPSCALE_FULL[bool(sizes.get("vr", false))]) % [source.x, source.y] if on and not fits else ""
 	# Anime4K enlarges and cleans the picture in their place.
 	var replaced := I18n.t(PICTURE_ANIME4K_REPLACES) if on and _anime4k_on() else ""
+	# Keep the original reason when the file itself rules out enlargement or interpolation.
+	var correction := I18n.t("Unavailable while Perspective correction is on. Turn it off in Plugins first.") if _perspective_on() else ""
 	rows.append(_picture_choice("Super resolution", "picture_upscale", 0 if stopped else int(_state.get("picture_upscale", 0)), levels, on,
-		replaced if not replaced.is_empty() else full))
+		replaced if not replaced.is_empty() else full if not fits else correction))
 	rows.append(_picture_choice("Denoise", "picture_denoise", int(_state.get("picture_denoise", 0)),
 		[{"value": 0, "label": "Off"}, {"value": 1, "label": "Low"}, {"value": 2, "label": "Medium"}, {"value": 3, "label": "High"}].map(
-			func(option): option["hint"] = PICTURE_DENOISE_HINT; return option), on, replaced))
+			func(option): option["hint"] = PICTURE_DENOISE_HINT; return option), on, replaced if not replaced.is_empty() else correction))
 	var blocker := str(_state.get("picture_interpolation_blocker", ""))
 	# Stopped for the load, it shows off and stays open: turned on again (after easing the load), it retries.
 	var hint := PICTURE_INTERPOLATION_STOPPED if blocker == "load" else PICTURE_INTERPOLATION_HINT
 	rows.append(_picture_choice("Frame interpolation (Beta)", "picture_interpolation", 1 if _state.get("picture_interpolation", false) and blocker.is_empty() else 0,
 		[{"value": 0, "label": "Off", "hint": hint}, {"value": 1, "label": "On", "hint": hint}],
-		on, I18n.t(PICTURE_INTERPOLATION_BLOCKERS[blocker]) if on and blocker != "load" and PICTURE_INTERPOLATION_BLOCKERS.has(blocker) else ""))
+		on, I18n.t(PICTURE_INTERPOLATION_BLOCKERS[blocker]) if on and blocker != "load" and PICTURE_INTERPOLATION_BLOCKERS.has(blocker) else correction, 2))
 	if _show_interpolation_caption():
+		rows.append([func(y: float) -> void:
+			_picture_switch("Limit to 60 fps", "picture_interpolation_limit", _state.get("picture_interpolation_limit", true),
+				PICTURE_INTERPOLATION_LIMIT_HINT, y), 2])
 		rows.append([func(y: float) -> void:
 			_interpolation_label = _label(_interpolation_caption(), Vector3(cards.left + cards.PAD, y - 0.002, 0.004), TEXT_AUX)
 			_interpolation_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT, 1, 0.040])
@@ -3556,7 +3635,7 @@ func _picture_quality_rows() -> Array:
 
 func _show_interpolation_caption() -> bool:
 	return _state.get("picture_quality_available", false) and _state.get("picture_quality", false) \
-		and _state.get("picture_interpolation", false) and _state.get("picture_interpolation_blocker", "") in ["", "load"]
+		and not _perspective_on() and _state.get("picture_interpolation", false) and _state.get("picture_interpolation_blocker", "") in ["", "load"]
 
 func _interpolation_caption() -> String:
 	if _state.get("picture_interpolation_blocker", "") == "load": return I18n.t("Frame interpolation stopped")
@@ -3569,9 +3648,35 @@ func _anime4k_on() -> bool:
 func _mono_on() -> bool:
 	return _state.get("picture_mono", false) and _state.get("picture_quality_available", false) and _state.get("picture_quality", false)
 
-## The plugins tab: Anime4K, then monochrome film beneath it, each with its two choices while it is on.
+## On compatible VR180 videos, show the correction above the two general plugins.
 func _picture_plugin_rows() -> Array:
-	return _picture_anime4k_rows() + _picture_mono_rows()
+	var rows := _picture_anime4k_rows() + _picture_mono_rows()
+	if _state.get("picture_perspective_blocker", "hidden") != "hidden":
+		rows.push_front([_picture_perspective_switch, 1])
+	return rows
+
+func _picture_perspective_switch(y: float) -> void:
+	var blocker := str(_state.get("picture_perspective_blocker", ""))
+	var reason := ""
+	if not _state.get("picture_quality_available", false):
+		reason = I18n.t(PICTURE_QUALITY_BLOCKERS.get(str(_state.get("picture_quality_blocker", "")), PICTURE_QUALITY_BLOCKERS.source))
+	elif PICTURE_PERSPECTIVE_CONFLICTS.has(blocker):
+		reason = I18n.t("Turn off %s to use perspective correction.") % I18n.t(PICTURE_PERSPECTIVE_CONFLICTS[blocker])
+	elif blocker == "offset":
+		reason = I18n.t("Reset the horizontal and vertical offsets to use perspective correction.")
+	elif not blocker.is_empty():
+		reason = I18n.t("Perspective correction is unavailable in this playback mode.")
+	# A dormant preference must not look active or make the next press turn it off.
+	var usable := reason.is_empty()
+	var selected := _perspective_on()
+	var heading := _picture_switch("Perspective correction", "picture_perspective", selected, PICTURE_PERSPECTIVE_HINT, y, usable)
+	var button: Dictionary = _buttons.back()
+	if not _quality_on(): button["tip_below"] = true
+	if not usable:
+		_grey_choice(button, reason + "\n" + I18n.t(PICTURE_PERSPECTIVE_HINT))
+		heading.modulate = MUTED
+	elif not _quality_on():
+		_tips[button.target] = I18n.t("Also turns on Picture quality mode.") + "\n" + I18n.t(PICTURE_PERSPECTIVE_HINT)
 
 ## Monochrome film's switch, its style and grain. It runs wherever the mode does.
 func _picture_mono_rows() -> Array:
@@ -3704,9 +3809,10 @@ func _settings_key() -> String:
 		_state.get("cottage_film_limits", {}), _state.get("cabin_distance_range", Vector3.ZERO), _state.get("screen_scene_free", false), _state.get("screen_scene_picture", true), _state.get("screen_curve_modes_available", false), _state.get("screen_curve_mode", "horizontal"),
 		_state.get("video_aspect_preset", "original"), _state.get("video_aspect_locked", false), _state.get("depth_requested", false), trim_panel.key(),
 		_state.get("error", ""), _state.get("error_report", {}), _state.get("usb_takeover_offer", false), _state.get("usb_reconnect_offer", false), _state.get("diagnostic_upload", {}), _alpha_expanded, _alpha_tuning, _depth_expanded,
+		_skip_open, _skip_state().get("available", false), _skip_state().get("enabled", false), _skip_state().get("scope", ""), int(_skip_state().get("intro_here", -1)) >= 0, int(_skip_state().get("outro_here", -1)) >= 0,
 		_state.get("picture_quality", false), _state.get("picture_quality_available", false), _state.get("picture_quality_supported", false),
 		_state.get("picture_quality_blocker", ""), _state.get("picture_upscale", 0), _state.get("picture_upscale_blocker", ""), _state.get("picture_denoise", 0), _state.get("picture_upscale_available", true),
-		_state.get("picture_interpolation", false), _state.get("picture_interpolation_blocker", ""),
+		_state.get("picture_interpolation", false), _state.get("picture_interpolation_limit", true), _state.get("picture_interpolation_blocker", ""),
 		_state.get("picture_upscale_sizes", {})]) + (MediaInfoPage.page_key(_info_page()) if section == 2 else "")
 
 func _setting_choices(operation: String) -> Dictionary:
@@ -3776,6 +3882,13 @@ func _seek_bar(y: float) -> void:
 	_progress = _decoration(Vector2(BAR_SEEK, 0.007), Vector2(0, y), ACCENT)
 	_thumb = _decoration(Vector2(0.023, 0.023), Vector2(0, y), UiTheme.color("knob"))
 	_style_slider_marker(_thumb)
+	_skip_marks.clear()
+	for index in 2:
+		var part := _decoration(Vector2(0.01, 0.007), Vector2(0, y), PANEL.lerp(UiTheme.color("track"), 0.35))
+		part.material_override.render_priority = 13
+		var tick := _decoration(Vector2(0.0035, 0.021), Vector2(0, y), UiTheme.color("knob"))
+		tick.material_override.render_priority = 13
+		_skip_marks.append([part, tick])
 	_seek_origin = _decoration(Vector2(0.006, 0.021), Vector2(0, y), MUTED)
 	_seek_origin.material_override.render_priority = 14
 	_progress.material_override.render_priority = 13
@@ -3799,14 +3912,16 @@ func _refresh_progress() -> void:
 	# the thumb a fraction of a pixel and repainted the menu layers four times a second.
 	if _seek_preview < 0 and feedback.is_empty() and position < duration: position -= position % 1000
 	var fraction := float(position) / duration if duration > 0 else 0.0
-	_progress.visible = fraction > 0
-	var filled := BAR_SEEK * fraction
+	# A film whose opening and ending are skipped runs from one tick to the other.
+	var begins := _refresh_skip_marks(duration)
+	var filled := maxf(0.0, BAR_SEEK * (fraction - begins))
+	_progress.visible = filled > 0
 	var width := maxf(0.001, filled)
 	if not is_equal_approx(_progress.mesh.size.x, width):
 		_progress.mesh.size.x = width
 		_progress.material_override.set_shader_parameter("surface_size", _progress.mesh.size)
-	_progress.position.x = -BAR_SEEK / 2 + filled / 2
-	_thumb.position.x = -BAR_SEEK / 2 + filled
+	_progress.position.x = BAR_SEEK * (begins - 0.5) + filled / 2
+	_thumb.position.x = BAR_SEEK * (fraction - 0.5)
 	_thumb.visible = _can_seek()
 	_elapsed.text = _time(position)
 	_duration.text = I18n.t("Live") if _state.has("cast") and duration <= 0 else _time(duration) if duration > 0 else "--:--"
@@ -3814,6 +3929,24 @@ func _refresh_progress() -> void:
 	if _seek_origin.visible:
 		_seek_origin.position.x = -BAR_SEEK / 2 + BAR_SEEK * clampf(float(feedback.origin_ms) / maxf(1.0, duration), 0.0, 1.0)
 		_seek_origin.material_override.set_shader_parameter("surface_color", Color(MUTED, float(feedback.alpha)))
+
+## Returns where the film begins, as a share of the line.
+func _refresh_skip_marks(duration: int) -> float:
+	var skip := _skip_state()
+	var shown: bool = skip.get("active", false) and duration > 0
+	var ends := [float(skip.get("start_ms", 0)) / duration, float(skip.get("end_ms", duration)) / duration] if shown else [0.0, 1.0]
+	for index in _skip_marks.size():
+		var length: float = ends[0] if index == 0 else 1.0 - ends[1]
+		var part: MeshInstance3D = _skip_marks[index][0]; var tick: MeshInstance3D = _skip_marks[index][1]
+		part.visible = length > 0.0; tick.visible = part.visible
+		if not part.visible: continue
+		var width := maxf(0.001, BAR_SEEK * length)
+		if not is_equal_approx(part.mesh.size.x, width):
+			part.mesh.size.x = width
+			part.material_override.set_shader_parameter("surface_size", part.mesh.size)
+		part.position.x = BAR_SEEK * (length * 0.5 - 0.5 if index == 0 else 0.5 - length * 0.5)
+		tick.position.x = BAR_SEEK * (ends[index] - 0.5)
+	return ends[0]
 
 ## Reuse the chapter line and its smaller position above bookmark endpoints. A pointed chapter
 ## or a transient message has the line to itself. Never shorten a chapter to fit video details.
@@ -3989,6 +4122,13 @@ func _activate(target: int) -> void:
 	if target == ALPHA_TUNING:
 		choices.reset(); _alpha_tuning = not _alpha_tuning
 		refresh(); return
+	if target == SKIP_RANGE:
+		choices.reset(); _finish_adjustment(); _skip_open = not _skip_open
+		refresh(); return
+	if target in [SKIP_INTRO_HERE, SKIP_OUTRO_HERE]:
+		_finish_adjustment()
+		setting_requested.emit(SkipRange.HERE, SkipRange.INTRO if target == SKIP_INTRO_HERE else SkipRange.OUTRO)
+		refresh_values(); return
 	if target == SPACE_LOCK:
 		action_requested.emit("space_lock"); return
 	if target == WATCH:
@@ -4181,7 +4321,7 @@ func _activate(target: int) -> void:
 		_toggle_depth_slider()
 		return
 	_close_depth_slider()
-	if target not in [MODE, MODE_PACKED, MODE_REUSE, MODE_CHROMA, MODE_CHROMA_GREEN, MODE_CHROMA_BLUE, MODE_CHROMA_SIMILARITY, MODE_CHROMA_SMOOTHNESS, MODE_CHROMA_DESPILL] \
+	if target not in [MODE, MODE_PACKED, MODE_REUSE, MODE_RECHECK, MODE_CHROMA, MODE_CHROMA_GREEN, MODE_CHROMA_BLUE, MODE_CHROMA_SIMILARITY, MODE_CHROMA_SMOOTHNESS, MODE_CHROMA_DESPILL] \
 		and (target < MODE_PROJECTION or target >= MODE_LENS + LENS_FOVS.size()):
 		_mode_open = false
 	if target != 109:
@@ -4194,6 +4334,9 @@ func _activate(target: int) -> void:
 	elif target == MODE:
 		_mode_open = not _mode_open
 		refresh()
+	elif target == MODE_RECHECK:
+		if _state.get("mode_match", "") in ["Recheck current video", "No clear match"]:
+			action_requested.emit("match_retry")
 	elif target == MODE_REUSE:
 		if not _supports_reuse_last_mode(): return
 		setting_requested.emit("reuse_last_mode", not bool(_state.get("reuse_last_mode", false)))
@@ -4326,8 +4469,7 @@ func _update_highlights() -> void:
 	if _depth_busy:
 		_depth_busy.visible = _depth_preparing()
 	if is_instance_valid(_matte_busy):
-		_matte_busy.visible = (_state.get("alpha_requested", false) and not _state.get("alpha_enabled", false) and str(_state.get("error", "")).is_empty()) \
-			or (_state.get("portrait_requested", false) and not _state.get("portrait_enabled", false) and str(_state.get("portrait_error", "")).is_empty())
+		_matte_busy.visible = _matte_preparing()
 	if _narration_busy: _narration_busy.visible = _narration_preparing() or _listening_preparing()
 	_update_subtitle_status()
 	for button in _buttons:
@@ -4339,6 +4481,18 @@ func _update_highlights() -> void:
 			_state_ink(button, ACCENT if active else button.foreground)
 		if button.target == 111:
 			_state_ink(button, ACCENT if _audio_open else (button.foreground if button.enabled else MUTED))
+		if button.has("on_mark"):
+			var ink: Color = button.foreground if button.base_color == ACCENT else ACCENT
+			_state_ink(button, ink)
+			button.on_mark.material_override.albedo_color = _ink_over(button, ink)
+
+## Marks a function that is on: the icon takes the accent, with a dot beneath it. The face is left to
+## the ray, so a button that is on never looks like the one being pointed at.
+func _mark_active(button: Dictionary) -> void:
+	if not button.enabled or button.has("on_mark"): return
+	var icon: MeshInstance3D = button.node.get_child(1)
+	button["on_mark"] = _icon("record", icon.position - Vector3(0, icon.mesh.size.y * 0.5 + 0.0075, 0), 0.014, ACCENT, button.node)
+	button.on_mark.set_meta("own_ink", true)
 
 func _state_ink(button: Dictionary, ink: Color) -> void:
 	var icon: MeshInstance3D = button.node.get_child(1)
@@ -4346,13 +4500,12 @@ func _state_ink(button: Dictionary, ink: Color) -> void:
 	icon.material_override.albedo_color = _ink_over(button, ink)
 
 ## A caption set to [size], scaled down just enough to keep the usual padding when a translation
-## runs longer than its button (Japanese "Reset page").
+## runs longer than its button (Japanese "Reset page"); see _fit_label for how far.
 func _fit_caption(button: Dictionary, size: int) -> void:
 	var caption: Label3D = button.node.get_child(0)
 	set_label_size(caption, size)
-	var room: float = button.rect.size.x - 0.025
-	var width := text_width(caption.text, size)
-	if width > room: caption.pixel_size *= room / width
+	var whole := caption.text
+	if _fit_label(caption, button.rect.size.x - 0.025): button["whole_caption"] = whole
 
 func _surface_color(button: Dictionary, color: Color) -> Color:
 	if button.has("card_row") and not button.enabled: return button.base_color
@@ -4386,6 +4539,10 @@ func _listening_status_text() -> String:
 
 func _depth_preparing() -> bool:
 	return _enabled("depth") and _state.get("depth_requested", false) 		and not _state.get("depth_enabled", false) and str(_state.get("depth_error", "")).is_empty()
+
+## A video's portrait_requested only says a flat picture is being cut out; alpha_enabled says it shows.
+func _matte_preparing() -> bool:
+	return _state.get("alpha_requested", false) and not _state.get("alpha_enabled", false) and str(_state.get("error", "")).is_empty()
 
 ## Rotating arc over a round icon; animated by the shader clock, so it costs no per-frame script.
 func _busy_ring(parent: Node3D, diameter: float) -> MeshInstance3D:
@@ -4532,7 +4689,7 @@ var _depth_rail_nodes: Array[Node3D] = []
 
 ## Picture choices held the same way: the option under the trigger applies once the hold is long
 ## enough, and the menu clears down to its row until the release. A tap stays a plain choice.
-const HOLD_CHOICE_KEYS := ["picture_upscale", "picture_denoise", "picture_interpolation", "picture_anime4k_mode", "picture_anime4k_tier",
+const HOLD_CHOICE_KEYS := ["picture_upscale", "picture_denoise", "picture_interpolation", "picture_interpolation_limit", "picture_anime4k_mode", "picture_anime4k_tier",
 	"picture_mono_style", "picture_mono_grain",
 	# Subtitle options that change how the captions look or sit on the picture.
 	"subtitle_follow_view", "subtitle_direction", "subtitle_style", "subtitle_pgs_tint", "subtitle_line", "subtitle_below_screen", "subtitle_eye", "subtitle_backdrop",
@@ -5156,7 +5313,7 @@ const SLIDER_WIDTH := 0.40
 func _adjustment_row(target: int, key: String, title: String, span: Vector3, y: float, geometry: Dictionary = {}) -> void:
 	var g := geometry if not geometry.is_empty() else _slider_geometry()
 	# Sliders with fine adjustments give up both ends of the track to − and +.
-	var nudge := (key == "stereo_size" or (_adjustment == "screen" and key in NUDGE_KEYS)) and geometry.is_empty() and not editing_picture()
+	var nudge := (key == "stereo_size" or key in SkipRange.LENGTHS or (_adjustment == "screen" and key in NUDGE_KEYS)) and geometry.is_empty() and not editing_picture()
 	if nudge:
 		g = g.duplicate()
 		g.left += 0.080; g.width -= 0.16; g.hit = 0.024 # the knob can be taken at either end, short of the buttons
@@ -5171,6 +5328,9 @@ func _adjustment_row(target: int, key: String, title: String, span: Vector3, y: 
 	elif key in ["portrait_distance", "portrait_scale"] or title == "Stereo horizontal alignment":
 		heading.width = minf(0.34, room if card else 1.0) / heading.pixel_size
 		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	elif g.value_x < g.left:
+		# The value stands between the name and the slider.
+		_fit_label(heading, g.value_x - g.title_x - text_width("100%", g.value_size) - 0.006)
 	if noted:
 		var name_width := heading.font.get_string_size(heading.text, HORIZONTAL_ALIGNMENT_LEFT, -1, heading.font_size).x * heading.pixel_size
 		_eye_buffer_note(target, Vector2(g.title_x + name_width + 0.026, y), null, 0.034)
@@ -5219,7 +5379,7 @@ func _nudge_slider(target: int) -> bool:
 	var current := float(row.get("value", row.span.x))
 	var up := target >= NUDGE_UP
 	var value: float
-	if row.key == "stereo_size":
+	if row.key == "stereo_size" or row.key in SkipRange.LENGTHS:
 		value = clampf(current + (row.span.z if up else -row.span.z), row.span.x, row.span.y)
 	else:
 		value = ScreenPresets.nudged(current, up, row.span, row.key in ["screen_distance", "cabin_screen_distance"])
@@ -5254,6 +5414,7 @@ func _adjustment_default(key: String) -> Variant:
 	if key == "cabin_screen_distance": return _state.cabin_distance_range.y
 	if key == "cinema_picture_size" and _state.get("cabin_distance_range", Vector3.ZERO) != Vector3.ZERO: return 85.0
 	if key in [DepthPosition.KEY, DepthForeground.KEY]: return 0.0
+	if key in SkipRange.LENGTHS: return 0.0
 	if key == "bar_transparency": return 14.0
 	if key == "danmaku_transparency": return 0.0
 	if key == "picture_sharpness": return 50.0
@@ -5371,6 +5532,7 @@ func _refresh_adjustments() -> void:
 		defaults["space_lock_distance"] = 1.0
 		defaults[DepthPosition.KEY] = 0.0
 		defaults[DepthForeground.KEY] = 0.0
+		for key in SkipRange.LENGTHS: defaults[key] = 0.0
 		for key in Surface.ImmersiveAdjustments.KEYS: defaults[key] = 0.0
 		defaults["portrait_scale"] = 100.0
 		defaults["video_aspect_factor"] = 1.0
@@ -5399,6 +5561,7 @@ func _refresh_adjustments() -> void:
 		elif row.key in ["stereo_horizontal", "stereo_vertical"]: row.label.text = "%+.2f%%" % value if value != 0 else "0.00%"
 		elif row.key == "stereo_focus": row.label.text = "%.2f m" % value
 		elif row.key == "space_lock_distance": row.label.text = "%.2f m" % value
+		elif row.key in SkipRange.LENGTHS: row.label.text = _time(int(value) * 1000)
 		elif row.key in Surface.ImmersiveAdjustments.KEYS: row.label.text = "%+.1f%%" % value if value != 0 else "0.0%"
 		# Modern rows fill from where the setting rests, so an unchanged one shows no fill.
 		var origin := _rest_fraction(row) if row.get("card", false) else 0.0

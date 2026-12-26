@@ -12,12 +12,13 @@ var _reader: Thread
 var _waiting := {}
 var _stopped := false
 var _hints := {}
+var _whole := {} # folders shown from first to last, by their address
 
 func _start() -> bool:
 	if _stopped: return false
 	if not _child.is_empty(): return true
 	if not FileAccess.file_exists(program): return false
-	_child = OS.execute_with_pipe(program, [], true)
+	_child = preload("res://pcvr/children.gd").start(program, [])
 	if _child.is_empty(): return false
 	_reader = Thread.new()
 	if _reader.start(_read.bind(_child.stdio)) != OK:
@@ -66,7 +67,7 @@ func _disconnected() -> void:
 func _close() -> void:
 	if _child.is_empty(): return
 	var pid := int(_child.pid)
-	if _reader and _reader.is_alive() and OS.is_process_running(pid): OS.kill(pid)
+	if _reader and _reader.is_alive() and OS.is_process_running(pid): preload("res://pcvr/children.gd").end(pid)
 	if _reader and _reader.is_started(): _reader.wait_to_finish()
 	_child.clear()
 
@@ -81,6 +82,26 @@ func stop() -> void:
 	_stopped = true
 	_waiting.clear()
 	_close()
+
+## Names of the files listed so far in the folder of [uri]. A drive's folder is known a page at a time.
+func known(uri: String) -> Dictionary: return _hints.get(uri,{})
+
+## Whether what lies beside a file is known without asking the drive again.
+func listed(uri: String) -> bool: return _whole.has(uri.get_base_dir()) and _hints.has(uri)
+
+## The answer to "beside": the files are kept as if they had been listed.
+func found(uri: String,result: Dictionary) -> void:
+	var folder := uri.get_base_dir()+"/"
+	for item in result.get("items",[]):
+		var there := folder+Sources.encoded(str(item.name))
+		if not _hints.has(there): _remember(there,{"object_id":str(item.id),"size":int(item.size),"modified":int(item.modified),"folder_id":_hints.get(uri,{}).get("folder_id","")})
+
+func names_beside(uri: String) -> Array:
+	var folder := uri.get_base_dir()+"/"
+	var names := []
+	for known: String in _hints:
+		if known.begins_with(folder) and not known.substr(folder.length()).contains("/"): names.append(Sources.MediaUri.decode_path(known.get_file()))
+	return names
 
 func web_input(id: int,command: Dictionary) -> void:
 	if _waiting.has(id): _write({"op":"web_input","job":id}.merged(command))
@@ -108,8 +129,12 @@ func send(id: int, op: String, account: Dictionary, args: Dictionary) -> void:
 				return
 			data.remote = "/" if args.path == root else str(args.path).trim_prefix(root)
 			for k in ["page_size","offset","order","refresh","folder_id"]: data[k] = args[k]
-		"stream","caption","photo":
-			data.op = "stream"
+		"folder":
+			data.remote = "/" + Sources.MediaUri.decode_path(str(args.uri).trim_prefix("cloud://" + str(account.id) + "/"))
+			if args.dvd: data.remote = data.remote.get_base_dir()
+			data.folder_id = _hints.get(args.uri,{}).get("folder_id","")
+		"stream","caption","photo","beside":
+			data.op = "beside" if op=="beside" else "stream"
 			if args.has("ticket"):
 				data.merge({"action":"consume","ticket":args.ticket})
 				data.op = "hidden"
@@ -127,6 +152,7 @@ func _send_job(id: int, data: Dictionary) -> void:
 	if not _start() or not _write(data): _received.call_deferred(id,{"error":"Cloud connection failed"})
 
 static func scopes(provider: String) -> Array:
+	if provider=="webdav": return ["current"]
 	if provider not in PROVIDERS: return []
 	if provider in ["onedrive","baidu"]: return ["current","tree","all"]
 	if provider in ["115_open","115_client"]: return ["current","all"]
@@ -158,8 +184,32 @@ static func search_page(q: Dictionary,result: Dictionary) -> Dictionary:
 			row.relative_path = path
 			row.search_path = q.path
 			response.entries.append(row)
+	if not resolve:
+		var beside := {} # by folder: what macOS leaves belongs to the file it lies next to
+		for row in response.entries: if not row.container: beside.get_or_add(str(row.relative_path).get_base_dir(),[]).append(row.title)
+		response.entries = response.entries.filter(func(row):
+			return row.container or not preload("res://pcvr/recording.gd").companions(beside[str(row.relative_path).get_base_dir()]).has(row.title))
 	if resolve and not response.has("entry"): return response.merged(error,true)
 	return response
+
+## A WebDAV server has no search. The names of one folder are looked through here, 48 to a page.
+static func dav_matches(rows: Array,query: String,kind: String) -> Array:
+	var left: Dictionary = preload("res://pcvr/recording.gd").companions(rows.filter(func(row): return not row.container).map(func(row): return row.title))
+	var found := rows.filter(func(row):
+		return (row.container or not left.has(row.title)) and str(row.title).containsn(query) and (kind in ["all","folder"] if row.container else kind in ["all","subtitle",row.kind]))
+	found.sort_custom(func(a,b):
+		return a.container if a.container!=b.container else str(a.title).naturalnocasecmp_to(str(b.title))<0)
+	return found
+
+static func dav_search_page(q: Dictionary,found: Array,key: String,offset: int) -> Dictionary:
+	var end := mini(offset+48,found.size())
+	var rows := []
+	for i in range(offset,end):
+		var row: Dictionary = found[i].duplicate()
+		row.merge({"search_token":key+":"+str(i),"search_path":q.path,"relative_path":str(row.id).trim_prefix("/"+str(row.id).get_slice("/",1))})
+		rows.append(row)
+	return {"state":"ready","source":"cloud_search","path":q.path,"scope":q.scope,"kind":q.kind,"cursor":q.cursor,"query":q.query,
+		"entries":rows,"next_cursor":key+":"+str(end) if end<found.size() else "","limited":false,"search_scopes":scopes("webdav")}
 
 static func orders(provider: String) -> Array:
 	if provider=="webdav": return ["source","name_asc","name_desc","modified_desc","modified_asc"]
@@ -175,26 +225,41 @@ func page(q: Dictionary, result: Dictionary) -> Dictionary:
 	var items: Array = result.get("items",[])
 	var rows := []
 	var identities := []
+	var folder := "cloud://"+Sources.encoded(str(q.path).trim_prefix("/"))
+	if int(result.offset)==0 and int(result.next_offset)<0:
+		if _whole.size()>=512: _whole.clear()
+		_whole[folder] = true
+	else: _whole.erase(folder)
 	for item in items:
 		var path: String = q.path + "/" + item.name
 		identities.append(str(item.id) if not str(item.id).is_empty() else path)
 		var uri := "cloud://" + Sources.encoded(path.trim_prefix("/"))
 		var row := Sources.directory_entry(path,item.name,item.folder,uri,int(item.size),q.subtitle,true)
-		if row.is_empty(): continue
+		# Never listed, but a film of this page may want it (names_beside).
+		if not item.folder and row.is_empty() and str(item.name).get_extension().to_lower() in ["srt","ass","ssa","vtt","xml","m4a"]:
+			_remember(uri,{"object_id":str(item.id),"size":int(item.size),"modified":int(item.modified),"folder_id":q.folder_id})
+		row = Sources.disc_row(row if not row.is_empty() else {"id":path,"size":int(item.size)},item.name,uri,q.subtitle)
+		if not row.has("title"): continue
+		if row.has("disc_uri"): _remember(uri,{"object_id":"","size":-1,"modified":-1,"folder_id":str(item.id)})
 		row.cloud_id = str(item.id)
 		row.modified = int(item.modified)
 		row.created = int(item.created)
-		row.can_delete = not q.subtitle and item.get("can_delete",false)
-		row.can_rename = not q.subtitle and item.get("can_rename",false)
+		var whole: bool = not q.subtitle and not Sources.DiscTitles.folder_index(item.name) # a disc is not renamed by one of its files
+		row.can_delete = whole and item.get("can_delete",false)
+		row.can_rename = whole and item.get("can_rename",false)
 		if row.can_delete: row.delete_effect = "recycle"
 		if row.container and (row.can_delete or row.can_rename): row.delete_uri = uri
 		if not row.container:
-			if _hints.size() >= 4096: _hints.erase(_hints.keys()[0])
-			_hints[uri] = {"object_id":row.cloud_id,"size":row.size,"modified":row.modified,"folder_id":q.folder_id}
+			_remember(uri,{"object_id":row.cloud_id,"size":row.size,"modified":row.modified,"folder_id":q.folder_id})
 		rows.append(row)
+	rows = preload("res://pcvr/recording.gd").leave_out(rows) # within the page
 	return {"state":"ready","entries":rows,"total":int(result.total),"offset":int(result.offset),
 		"page_size":int(result.page_size),"next_offset":int(result.next_offset),"raw_count":items.size(),"order":q.order,
 		"sort_orders":q.orders,"order_fallback":q.fallback,"raw_ids":identities}
+
+func _remember(uri: String,facts: Dictionary) -> void:
+	if _hints.size() >= 4096: _hints.erase(_hints.keys()[0])
+	_hints[uri] = facts
 
 static func dav_page(q: Dictionary, result: Dictionary) -> Dictionary:
 	if not q.has("offset") or not result.has("entries"): return result
@@ -208,6 +273,7 @@ static func dav_page(q: Dictionary, result: Dictionary) -> Dictionary:
 			return cmp>0 if q.order=="name_desc" else cmp<0)
 	var end := mini(all.size(),q.offset+q.page_size)
 	result.entries = all.slice(q.offset,end)
+	result.search_scopes = scopes("webdav")
 	result.merge({"offset":q.offset,"raw_count":result.entries.size(),"page_size":q.page_size,
 		"next_offset":end if end < all.size() else -1,"order":q.order,"sort_orders":orders("webdav"),"order_fallback":q.fallback,
 		"raw_ids":result.entries.map(func(row): return row.id)})

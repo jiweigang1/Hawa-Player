@@ -79,9 +79,11 @@ func tick(video: Node, now: int) -> void:
 		if finished: video.network.report(false)
 		video.network.step(now, video.media.playback.get("details", {}), video.requested_play and not finished, video.control.duration_ms, video.sources)
 	video._loading_status = {"remote": distant}
-	if not holding: video._buffering_started_ms = 0
+	# A menu may stand still for as long as it is looked at. Its own reader says when the disc is gone.
+	var held: bool = holding and not (video._dvd and video._dvd.feed)
+	if not held: video._buffering_started_ms = 0
 	elif video._buffering_started_ms == 0: video._buffering_started_ms = now
-	if not holding or not video.requested_play or video.control.in_flight:
+	if not held or not video.requested_play or video.control.in_flight:
 		_held_since = 0
 		return
 	if _held_since == 0: _held_since = now
@@ -92,7 +94,7 @@ func tick(video: Node, now: int) -> void:
 	if error != 0 and _returned > 0 and now - _returned < RETURN_MS and (status < 400 or status >= 500):
 		_returned = 0
 		_held_since = 0
-		video.seek_absolute(video.control.display_position_ms())
+		video.seek_absolute(video.control.display_position_ms(),video.SeekPolicy.EXACT)
 		return
 	fail(video, "MPV_BUFFER_TIMEOUT", now - _held_since)
 

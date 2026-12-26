@@ -33,7 +33,7 @@ func _start_player() -> bool:
 		quit(2); return false
 	var config := ConfigFile.new()
 	config.set_value("appearance", "background", "dark"); config.set_value("ui", "language", "en")
-	if OS.get_cmdline_user_args().has("modern"): config.set_value("ui", "layout", "modern")
+	config.set_value("ui", "layout", "modern" if OS.get_cmdline_user_args().has("modern") else "classic")
 	config.save(output.path_join("settings.cfg"))
 	viewport = SubViewport.new(); viewport.size = Vector2i(1440, 960)
 	viewport.own_world_3d = true; viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -133,7 +133,7 @@ func _run() -> void:
 		await _shot("01-GT-curve-%d-front-left" % roundi(level * 100))
 	main._on_player_setting("screen_curve", 0.0)
 	main.xr_origin.global_transform = rig_before; main.xr_camera.transform = tracked_before
-	for language in ["en", "zh", "zh_Hant", "ja"]:
+	for language in I18n.ids():
 		I18n.use(language)
 		_close_menus(); main._show_player_menu()
 		if language == "zh":

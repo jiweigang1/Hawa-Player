@@ -2,15 +2,19 @@ extends "res://scripts/main.gd"
 ## Keep shared OpenXR origins, controller poses, ray routing, menu hosts and video geometry.
 signal xr_failed(reason: String)
 const PcDisplay := preload("res://pcvr/display.gd")
+const KeyRoom := preload("res://pcvr/key_room.gd")
 const LocalFiles := preload("res://pcvr/files.gd")
+const WebSurface := preload("res://pcvr/web_surface.gd")
 var _xr_seen := false
 var _xr_closed := false
 var _pc_mirror_detached := false
 var _absent := false
 var log_upload: Node
 var _log_sending := false
+var _decor_stereo: Node
+var key_room: Node
 
-# Without camera passthrough, keep the selected scene behind cut-outs by default.
+# The room needs a setting in the streaming app first, so the selected scene stays behind cut-outs by default.
 func _alpha_keep_background() -> bool:
 	return bool(settings.get_value("alpha","keep_background",true))
 
@@ -19,6 +23,8 @@ func _eye_buffer_menus() -> bool: return true
 func _co_watch_script() -> GDScript:
 	if not OS.is_debug_build() or not FileAccess.file_exists("res://pcvr/decoder/rooms.gdextension"): return null
 	return super._co_watch_script()
+
+func _create_files() -> Node: return preload("res://pcvr/network.gd").new()
 
 func _create_library_menu() -> Node3D:
 	var library := preload("res://pcvr/library.gd").new()
@@ -52,11 +58,26 @@ func _save_report() -> void:
 		return
 	super._save_report()
 
+## The key room gave up: nothing may go on waiting in it.
+func room_lost() -> void:
+	if _vr_passthrough_active(): _complete_vr_passthrough_exit()
+	temporary_passthrough = false
+	_end_window_passthrough()
+	_update_background()
+
+## The screen's glow fades out through half clear light. Over a key colour, there or not there, it would end in a hard rim.
+func _update_passthrough_relight(delta: float) -> void:
+	if key_room and key_room.shown:
+		if passthrough_relight: passthrough_relight.suspend()
+		return
+	super._update_passthrough_relight(delta)
+
 func _library_settings() -> Dictionary:
 	var state := super._library_settings()
 	if display_quality == Quality.AUTO and display is PcDisplay:
 		state.display_quality_pending = not is_equal_approx(display.render_scale,
 			PcDisplay.startup_scale(display.recommended, display.dynamic_resolution))
+	if key_room and display.room==key_room: state[KeyRoom.SETTING] = key_room.choice
 	return state
 
 func _menu_state() -> Dictionary:
@@ -91,10 +112,13 @@ func _apply_pc_models() -> void:
 	vision.depth_cpu = depth_cpu
 	vision.matte_size = int(_alpha_profile().get_slice("x",0))
 	vision.matte_interval = ceili(1000.0/clampi(_alpha_fps(),10,60))
+	# Web pages cut people out with the same choices.
+	WebSurface.mask = {"model":next_matte,"cpu":matte_cpu,"size":vision.matte_size,"interval":vision.matte_interval}
 	vision.fill = _depth_render_mode()=="fill"
 	vision.fade = DepthEdgeFade.load_enabled(settings)
 	vision.full_size = DepthFullSize.load_enabled(settings,modern_gpu)
 	if photo: photo.set_pc_cpu(depth_cpu)
+	if _decor_stereo: _decor_stereo.force_cpu = depth_cpu
 
 # The shared code matches answers to askers in the order they were asked. Two
 # uploads may finish in either order here, so each answer brings its asker.
@@ -145,6 +169,12 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 		diagnostic_state.busy = "upload"
 		_send_log("settings",{"category":category,"note":str(diagnostic_state.get("note",""))})
 		return
+	if key==KeyRoom.SETTING:
+		if not key_room or str(value) not in KeyRoom.COLORS: return
+		key_room.choose(str(value))
+		settings.set_value("pcvr",KeyRoom.SETTING,key_room.choice)
+		settings.save(settings_path)
+		return
 	super._on_setting_changed(key,value)
 	if key in ["alpha_fps","alpha_profile",MatteModel.KEY,MatteBackend.KEY,DepthBackend.KEY,"depth_render",DepthEdgeFade.KEY,DepthFullSize.KEY]: _apply_pc_models()
 
@@ -156,15 +186,36 @@ func _ready() -> void:
 	depth_gpu_default = true
 	display = PcDisplay.new()
 	display.automatic = func(): return display_quality == Quality.AUTO
+	if not KeyRoom.native_room(XRServer.find_interface("OpenXR")):
+		key_room = KeyRoom.new()
+		add_child(key_room)
+		key_room.attach(display)
 	super._ready()
+	if scene_decor:
+		_decor_stereo = preload("res://pcvr/decor_stereo.gd").new()
+		add_child(_decor_stereo)
+		scene_decor.set_picture_platform(_decor_stereo)
 	_apply_pc_models()
 	var files: Node
-	if video._load_decoder() and ClassDB.class_exists("PcvrStorage"):
+	var decoder: bool = video._load_decoder()
+	if key_room:
+		if not settings.has_section_key("pcvr",KeyRoom.SETTING):
+			settings.set_value("pcvr",KeyRoom.SETTING,"green")
+			# Turned off in an earlier version this only meant a dark surround. Now it shows the key colour,
+			# which has to be set up in the streaming app first, so it is asked for anew.
+			if settings.has_section_key("alpha","keep_background"):
+				settings.erase_section_key("alpha","keep_background")
+				settings.save(settings_path)
+				_update_background()
+		key_room.prepare(str(settings.get_value("pcvr",KeyRoom.SETTING)))
+	if decoder and ClassDB.class_exists("PcvrStorage"):
 		add_child(preload("res://pcvr/exit_guard.gd").new())
-		files = preload("res://pcvr/network.gd").new()
+		files = _create_files()
 		video.sources = files
 		favorites.platform = files
 		background_audio.importer.platform = files
+		if scene_import: scene_import.library.platform = files
+		if scene_decor: scene_decor.library.platform = files
 		preload("res://scripts/translation_service.gd").load_settings(settings,files,_on_translation_key_rejected)
 		recent_menu.translation_settings.file_folders = [OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS),"user://"]
 		_sync_server_report_interval()
@@ -180,6 +231,9 @@ func _ready() -> void:
 		airplay_session.platform = files.mirror
 		_sync_airplay_password()
 		photo.cast_source = weakref(files)
+		photo.directory_source = files
+		if scenery: scenery.library.platform = files
+		video_menu.point_pictures.platform = files
 	else:
 		files = LocalFiles.new()
 	add_child(files)
@@ -236,7 +290,7 @@ func _sync_native_privacy() -> void:
 	if video and is_instance_valid(video.sources): video.sources.set_playback_privacy(Privacy.mode,false)
 
 func _clear_file_settings(network_only: bool) -> void:
-	if not network_only and subtitle_tasks and not subtitle_tasks.clear_local_cache():
+	if subtitle_tasks and not (subtitle_tasks.clear_network_cache() if network_only else subtitle_tasks.clear_local_cache()):
 		_privacy_cleanup_failed()
 		return
 	super._clear_file_settings(network_only)
@@ -303,7 +357,7 @@ func _sync_xr() -> void:
 		video.sources.receiver_focus(active)
 		video.sources.mirror.focus(active and not desktop_active)
 		if desktop_active and is_instance_valid(airplay_session): airplay_session.tick()
-		video.sources.pc_web.focus(active)
+		video.sources.pc_windows.focus(active)
 	if not active: _leave_pc_room()
 	video.suspend_for_xr(not active)
 	video.pc_device.user_control = active and not video.cast_token
@@ -361,7 +415,7 @@ func _close_xr(reason: String) -> void:
 	if is_instance_valid(video.sources):
 		video.sources.mirror.enable(false)
 		_remote_focus(false)
-		video.sources.pc_web.close()
+		video.sources.pc_windows.close()
 	_leave_pc_room()
 	video.pc_device.user_control = false
 	if book and book.narration.on: book.narration.stop()

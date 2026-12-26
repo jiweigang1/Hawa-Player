@@ -4,10 +4,13 @@ import json
 import re
 import sys
 import zipfile
+from datetime import date
 
 from isolation import ROOT, safe, git
 from package import listing, check
 import companions
+import gaussian
+import licenses
 import rooms
 
 
@@ -38,13 +41,21 @@ def validate(build, inputs, names):
                 "LICENSE-ffmpeg.txt", "LICENSE-EIRTeam-gdextension.txt", "LICENSE-godot-cpp.txt"}
     deps = json.loads((ROOT / "third_party/desktop-video/manifest.json").read_text())
     expected.update(entry["name"] for entry in deps["files"])
-    expected.add(companions.stereo.DLL)
+    expected.update((companions.stereo.DLL, gaussian.DLL))
     if inputs["build"]=="Debug":
         expected.update((rooms.DLL, rooms.NOTICE))
     expected.update(companions.web_video.FOLDER + "/" + name for name in companions.web_video.names())
     expected = {layout(name) for name in expected}
     if names != expected or len(build["files"]) != len(expected) or {entry["name"] for entry in build["files"]} != expected:
         raise ValueError("Unexpected portable files " + repr(names ^ expected))
+
+
+def archive_name(build, project, day):
+    """The headset releases' own style: Thru3D-<platform>-<version>-release-<yyyymmdd>."""
+    version = re.search(r'(?m)^config/version="(\d+\.\d+\.\d+)"\s*$', project)
+    if not version:
+        raise ValueError("No version in the pinned project")
+    return f'Thru3D-PCVR-{version[1]}-{build["build"].lower()}-{day:%Y%m%d}'
 
 
 def pack(run):
@@ -69,8 +80,9 @@ def pack(run):
             actual = (folder / relative).read_bytes().replace(b"\r\n", b"\n")
             if actual != git("show", build["head"] + ":" + source).replace(b"\r\n", b"\n"):
                 raise ValueError("Notice differs from pinned source " + name)
+    licenses.verify(folder / "runtime", licenses.reader(build["head"]))
     hashes = {entry["name"]: entry["sha256"].lower() for entry in build["files"]}
-    title = f'Thru3D-PCVR-Windows-x64-{build["build"]}-{build["head"][:10]}'
+    title = archive_name(build, git("show", build["head"] + ":app/godot/project.godot").decode("utf-8"), date.today())
     archive = safe(out / (title + ".zip"))
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=4) as target:
         for name in sorted(names):

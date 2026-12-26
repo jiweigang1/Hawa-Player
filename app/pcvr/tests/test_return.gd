@@ -22,6 +22,7 @@ class Transport:
 	func display_position_ms() -> int: return observed_position_ms
 
 class Film extends Node:
+	const SeekPolicy := preload("res://scripts/seek_policy.gd")
 	signal changed
 	signal playback_failed
 	var _desktop_texture := ImageTexture.create_from_image(Image.create(2,2,false,Image.FORMAT_RGB8))
@@ -32,8 +33,9 @@ class Film extends Node:
 	var local_uri := "cloud://a/b"
 	var _loading_status := {}
 	var _buffering_started_ms := 0
+	var _dvd: RefCounted
 	var asked := []
-	func seek_absolute(position: int) -> bool:
+	func seek_absolute(position: int,_mode := "") -> bool:
 		asked.append(position)
 		return true
 	func pause_playback() -> void: requested_play = false
@@ -70,6 +72,19 @@ func waiting() -> void:
 	check(video._buffering_started_ms>3590000,"Nor is it shown as waiting")
 	watch(buffering,video,3630100,3632000)
 	check(video.media.error_report.get("code")=="MPV_BUFFER_TIMEOUT" and not video.requested_play,"Thirty watched seconds are")
+	video.free()
+
+## A disc's menu that stands still, silent, for minutes.
+func menu() -> void:
+	var video := film()
+	video._dvd = preload("res://pcvr/disc.gd").new()
+	video._dvd.feed = RefCounted.new()
+	watch(Buffering.new(),video,1000,200000)
+	check(video.media.error.is_empty() and video.requested_play and video._buffering_started_ms==0,"A still menu is not a wait")
+	video._dvd.feed = null
+	watch(Buffering.new(),video,1000,32000)
+	check(not video.media.error.is_empty(),"Its film can be")
+	video._dvd = null
 	video.free()
 
 func again() -> void:
@@ -146,6 +161,7 @@ func spheres() -> void:
 
 func run() -> void:
 	waiting()
+	menu()
 	again()
 	reasons()
 	await spheres()

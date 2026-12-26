@@ -21,6 +21,10 @@ static func report(facts: Dictionary, source: String) -> Dictionary:
 
 static func _reason(facts: Dictionary, source: String) -> String:
 	if not str(facts.get("reason","")).is_empty(): return str(facts.reason)
+	var unread: bool = facts.get("insv","")=="other_unreadable"
+	if unread and source=="file": return "insv_one_lens"
+	if not str(facts.get("insv","")).is_empty() and not unread:
+		return {"one_lens":"insv_one_lens","second_decoder":"insv_decoder"}.get(facts.insv,"insv_unsupported")
 	var cloud := source=="cloud"
 	var status := int(facts.get("status",0))
 	if status>=400:
@@ -46,8 +50,9 @@ static func _reason(facts: Dictionary, source: String) -> String:
 	return ""
 
 static func message(told: Dictionary) -> String:
-	if told.get("reason")=="network_disc": return "Only Blu-ray images play from the network. Copy other disc images to this computer."
-	return PlaybackErrors.message(told)
+	if told.get("reason")=="network_disc": return "DVD unavailable"
+	if told.get("reason")=="insv_decoder": return "This PC could not decode both lenses of this Insta360 video. Play the .lrv file with the same date and time instead."
+	return PlaybackErrors.MESSAGES.get(told.get("reason"),PlaybackErrors.message(told))
 
 ## A disc image read over the network, which holds no Blu-ray the reader could open.
 static func unread_disc(facts: Dictionary, views: int) -> bool:

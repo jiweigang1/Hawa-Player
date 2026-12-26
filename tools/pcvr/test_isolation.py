@@ -1,3 +1,4 @@
+import datetime
 import unittest
 import zipfile
 import io
@@ -101,7 +102,7 @@ class BoundaryTests(unittest.TestCase):
         records = json.loads((ROOT / "third_party/desktop-video/manifest.json").read_text())
         names = {item["name"] for item in records["files"]}
         names.update(portable.companions.EXPECTED)
-        names.add(portable.companions.stereo.DLL)
+        names.update((portable.companions.stereo.DLL, portable.gaussian.DLL))
         names.update("web-video/" + name for name in portable.companions.web_video.names())
         names.update({"Thru3D-Engine.exe", "Thru3D-Engine.pck", "README.txt", "LICENSE",
                       "LICENSE-ffmpeg.txt", "LICENSE-godot-cpp.txt", "LICENSE-EIRTeam-gdextension.txt"})
@@ -121,6 +122,14 @@ class BoundaryTests(unittest.TestCase):
                 portable.validate(build, inputs, names | {extra})
         with self.assertRaises(ValueError):
             portable.validate(build, dict(inputs, revision="other"), names)
+
+    def test_archive_is_named_like_the_headset_releases(self):
+        project = '[application]\nconfig/version="0.20.10"\n'
+        day = datetime.date(2026, 12, 25)
+        self.assertEqual("Thru3D-PCVR-0.20.10-release-20261225", portable.archive_name({"build": "Release"}, project, day))
+        self.assertEqual("Thru3D-PCVR-0.20.10-debug-20261225", portable.archive_name({"build": "Debug"}, project, day))
+        with self.assertRaises(ValueError):
+            portable.archive_name({"build": "Release"}, "", day)
 
     def test_extra_test_imports(self):
         player = {"mode": "Player", "files": {"a.png": "1", "a.png.import": "2"}}

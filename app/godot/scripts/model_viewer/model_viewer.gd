@@ -10,11 +10,14 @@ extends Node3D
 ##
 ## main.gd owns the input and the menus round it; this node only does what it is asked, and says
 ## what it shows through `snapshot` (the bar's state).
+## The viewer is active. Let the host restore the tracking space before _show can place a model.
+signal opening
 signal closed(origin: String)
 signal model_shown(row: Dictionary, item: Dictionary)
 ## A scene is already importing. A prop can be put down only after the viewer has closed.
 signal gaussian_accepted(prop_id: String)
 const Props := preload("res://scripts/scene_import/scene_props.gd")
+const Surface := preload("res://scripts/scene_import/scene_surface.gd")
 const Log := preload("res://scripts/diagnostic_log.gd")
 const ShaderWarmup := preload("res://scripts/shader_warmup.gd")
 const Space := preload("res://scripts/model_viewer/model_viewer_space.gd")
@@ -112,7 +115,9 @@ var _photo_saved := false
 var _spins := {}
 ## One captured ray in the joint editor. A negative joint means a bare-hand turn of the whole model.
 var _edit_drag := {}
+## Clay for the player's own drawings, under their lamps, and for models, in the studio.
 var _clay := StandardMaterial3D.new()
+var _studio_clay: ShaderMaterial
 
 func setup(owner: Node, props_library: Node, decorating: Node) -> void:
 	app = owner
@@ -136,11 +141,13 @@ func setup(owner: Node, props_library: Node, decorating: Node) -> void:
 	add_child(joints)
 	bar.name = "ModelViewerBar"
 	add_child(bar)
-	bar.state_provider = snapshot
+	bar.state_provider = func() -> Dictionary: return snapshot(bar.view == "shelf")
 	bar.command.connect(command)
 	library.added.connect(_added)
 	_clay.albedo_color = CLAY
 	_clay.roughness = 0.85
+	_studio_clay = Surface.plain(CLAY, 0.85)
+	Surface.set_light([_studio_clay], Surface.OBJECT, 1.0)
 
 func tier() -> String:
 	return Budget.LOW if app and app.get("low_end_gpu") else Budget.HIGH
@@ -152,6 +159,7 @@ func open(row: Dictionary, list: Array = [], from: String = "library") -> void:
 		active = true
 		origin = from
 		folder = list.filter(func(entry: Dictionary) -> bool: return not entry.has("id")) if from == "library" else []
+		opening.emit()
 		props.visible = true
 		props.active = not locked
 		space.visible = true
@@ -178,7 +186,9 @@ func _known(row: Dictionary) -> String:
 	return library.find(str(row.get("title", "")), int(row.get("bytes", -1)))
 
 func _show(row: Dictionary) -> void:
-	_opening = row
+	# A generated row can own both the original data and the import
+	# atlases. Only library entries need the row for model_shown.
+	_opening = {} if row.has("generated") else row
 	_photo_raster = null
 	_photo_cpu_core = null
 	_photo_saved = false
@@ -207,14 +217,17 @@ func _show(row: Dictionary) -> void:
 		_waiting = {}
 		_loading = true
 		_photo_raster = GaussianRaster.new()
-		_photo_raster.prepare(model, _head)
+		var display: Dictionary = model.get("display", model)
+		_photo_raster.prepare_viewer(display, _head)
 		# GLES readback on Space Pro clamps signed float positions to [0,1]
 		# and rounds the small covariances to zero. Keep the original CPU image
 		# until close or navigation. The worker holds its own reference on save.
 		_photo_cpu_core = model.image
 		var count: int = model.points.size()
 		props.show_gaussian(_photo_raster, model.bounds, _head(), current,
-			{"count": count, "drawn": count, "sampled": false, "camera_frame": false})
+			{"count": count, "drawn": display.get("drawn", count), "sampled": display.get("sampled", false),
+			"texture_bytes": display.get("texture_bytes", count * 68), "resident": display.get("resident", count),
+			"camera_frame": false})
 		_refresh()
 		return
 	var known := _known(row)
@@ -285,18 +298,17 @@ func _poll_gaussian() -> void:
 				_props_changed()
 			else:
 				var visual := GaussianRaster.new()
-				visual.prepare(result, _head)
-				result["drawn"] = (result.points as PackedVector3Array).size()
+				visual.prepare_viewer(result, _head)
 				props.show_gaussian(visual, result.bounds, _head(), current, result)
 	if _gaussian_request.is_empty():
 		return
-	var budget := GaussianFile.budget(tier() == Budget.LOW)
+	var low := tier() == Budget.LOW
 	var path := str(_gaussian_request.path)
 	var token := int(_gaussian_request.token)
 	_gaussian_request.clear()
 	_gaussian_thread = Thread.new()
 	if _gaussian_thread.start(func() -> Dictionary:
-		var loaded := GaussianFile.new().read(path, budget)
+		var loaded := GaussianFile.new().read_for_viewer(path, low)
 		loaded["token"] = token
 		return loaded, Thread.PRIORITY_LOW) != OK:
 		_gaussian_thread = null
@@ -323,6 +335,8 @@ func _props_changed() -> void:
 	var item: Dictionary = props.items.back()
 	if library.items.get(current, {}).get("drawing", false): props.prepare_drawing(item)
 	if item.kind == "gaussian":
+		_shown_count = 0
+		_count_at = 0
 		if not is_instance_valid(_photo_raster): library.note_splats(current, int(item.splats))
 	else: library.note_triangles(current, int(item.triangles))
 	animation.bind(item.node)
@@ -395,9 +409,10 @@ func _place(entry: Dictionary, fresh: bool) -> void:
 	node.global_basis = turn.scaled(Vector3.ONE * factor)
 	var level := floor_y()
 	_floor_seen = level
+	entry.erase("zoom_anchor")
 	if scale_mode == "hand":
 		node.global_position = head.origin + ahead * HAND_AHEAD + Vector3.DOWN * HAND_DROP
-	else:
+	elif not _place_camera_grid(entry, head.origin, facing, factor):
 		var half := _half_extents(facing.transposed() * node.global_basis, entry.extent)
 		var base_distance := half.z + maxf(FLOOR_GAP, float(entry.longest) * factor * 0.5)
 		var height := level + half.y - head.origin.y
@@ -408,6 +423,24 @@ func _place(entry: Dictionary, fresh: bool) -> void:
 		var below := node.global_position
 		below.y = level
 		space.set_frame(ahead, below)
+
+## A single-camera reconstruction is only complete from its capture side.
+## A far background outlier can move the bounding box metres off that axis.
+## Keep the grab box centred but start the eyes at the original camera and
+## magnify around the near sheet instead of pushing it through the viewer.
+func _place_camera_grid(entry: Dictionary, eye: Vector3, facing: Basis, factor: float) -> bool:
+	var raster := entry.get("gaussian") as GaussianRaster
+	if not raster or not raster.camera_grid() or scale_mode not in ["real", "10x"]: return false
+	if not upright_basis(library.items.get(current, {}).get("up", [1, 1])).is_equal_approx(Basis.IDENTITY): return false
+	var camera := raster.position
+	var depth := camera.z - (entry.extent as Vector3).z * .5
+	if depth <= 0.0 or not camera.is_finite(): return false
+	var anchor := camera + Vector3.FORWARD * depth
+	var offset := Vector3.FORWARD * maxf(depth, .45) - anchor * factor
+	if offset.length() > Props.RAY_REACH - 1.0: return false
+	entry.zoom_anchor = anchor
+	(entry.node as Node3D).global_transform = Transform3D(facing * factor, eye + facing * offset)
+	return true
 
 ## The turn that stands a model on the face it was set upright on: local axis `up[0]`, sign `up[1]`.
 static func upright_basis(up: Variant) -> Basis:
@@ -442,6 +475,7 @@ func straighten() -> void:
 	axis[int(up[0])] = float(up[1])
 	var pointing := turn * axis
 	var settled := (Basis(Quaternion(pointing.normalized(), Vector3.UP)) * turn).orthonormalized()
+	entry.erase("zoom_anchor")
 	node.global_basis = settled.scaled(Vector3.ONE * scale_now)
 	if scale_mode != "hand":
 		node.global_position.y = floor_y() + _half_extents(node.global_basis, entry.extent).y
@@ -542,6 +576,11 @@ func command(operation: String, value: Variant) -> void:
 	if joints.editing and operation.begins_with("animation_"): return
 	var entry := item()
 	match operation:
+		"gaussian_quality", "gaussian_preview":
+			if not entry.has("gaussian") or not value is Dictionary or value.get("source_uri") != current: return
+			entry.gaussian.set_viewer_limit(int(value.value))
+			if operation == "gaussian_preview": return
+			_count_at = 0
 		"gaussian_place", "gaussian_enter":
 			_use_gaussian(operation == "gaussian_enter")
 			if active: _refresh()
@@ -684,7 +723,8 @@ func _apply_display() -> void:
 	var entry := item()
 	if entry.is_empty(): return
 	for part in (entry.node as Node).find_children("*", "MeshInstance3D", true, false):
-		(part as MeshInstance3D).material_override = _clay if display == "clay" else null
+		var clay: Material = _clay if part.layers & Props.LAYER else _studio_clay
+		(part as MeshInstance3D).material_override = clay if display == "clay" else null
 
 func close() -> void:
 	if not active: return
@@ -698,6 +738,7 @@ func close() -> void:
 	props.drop_all()
 	props.clear()
 	props.active = false
+	Surface.set_lamp_turn(0.0)
 	props.visible = false
 	space.visible = false
 	bar.dismiss()
@@ -771,7 +812,8 @@ func _take_both(hand: String, entry: Dictionary) -> bool:
 	var node: Node3D = entry.node
 	var pivot := node.global_position
 	var base := pivot.y - _half_extents(node.global_basis, entry.extent).y
-	if absf(base - floor_y()) < 0.02: pivot.y = base
+	if entry.has("zoom_anchor"): pivot = node.to_global(entry.zoom_anchor)
+	elif absf(base - floor_y()) < 0.02: pivot.y = base
 	if not props.take_both(entry, pivot): return false
 	for side in [hand, other]: _spins[side] = {"spent": true, "both": true, "moved": true}
 	return true
@@ -905,7 +947,7 @@ func _process(delta: float) -> void:
 	if not scale_mode.is_empty() and not is_equal_approx(scale_now, scale_for(scale_mode, float(entry.longest))): scale_mode = ""
 	# The floor moved (a recenter, the room shown or hidden): a model standing on it goes with it.
 	var level := floor_y()
-	if _floor_seen != null and absf(level - float(_floor_seen)) > 0.001 and not props.holding():
+	if _floor_seen != null and absf(level - float(_floor_seen)) > 0.001 and not props.holding() and not entry.has("zoom_anchor"):
 		var base := node.global_position.y - _half_extents(node.global_basis, entry.extent).y
 		if absf(base - float(_floor_seen)) < 0.02: node.global_position.y += level - float(_floor_seen)
 	_floor_seen = level
@@ -914,17 +956,28 @@ func _process(delta: float) -> void:
 	space.show_floor(shown_floor, floor_y())
 	space.measure(node, Vector3.ZERO, entry.extent, eye, {"box": box, "person": person, "floor": shown_floor}, floor_y())
 	joints.update_view(eye)
+	if entry.has("gaussian") and Time.get_ticks_msec() >= _count_at:
+		_count_at = Time.get_ticks_msec() + 750
+		_shown_count = int(entry.gaussian.drawn_count())
+		if OS.is_debug_build() and app != null:
+			Log.record("model_viewer", {"stage": "gaussian", "drawn": _shown_count,
+				"resident": entry.resident, "source": entry.splats, "scale": snappedf(scale_now, .001)})
 	if bar.visible:
 		if _bar_signature() != _signature: _refresh()
+		elif entry.has("gaussian"):
+			bar.update_gaussian_measurements(scale_now, _drawn_count(entry), _viewer_fps(), entry.gaussian.point_limit())
 		bar.update_animation_clock(animation.position())
 
 var _signature := ""
+var _count_at := 0
+var _shown_count := 0
 ## The floor as last drawn, to tell when it moves.
 var _floor_seen: Variant = null
 
 func _bar_signature() -> String:
 	var entry := item()
-	var scale_now: float = (entry.node as Node3D).global_basis.get_scale().x if not entry.is_empty() else 1.0
+	# Continuous Gaussian zoom updates its label in place. A change of preset still redraws the buttons.
+	var scale_now: float = (entry.node as Node3D).global_basis.get_scale().x if not entry.is_empty() and not entry.has("gaussian") else 1.0
 	return "%s|%s|%.3f|%s|%s|%s|%s|%s|%s" % [current, scale_mode, snappedf(scale_now, 0.001), status, progress,
 		library.items.get(current, {}).get("kept", false), animation.playing(), animation.random, animation.clip]
 
@@ -956,8 +1009,38 @@ func _card(row: Dictionary) -> Dictionary:
 func _is_gaussian() -> bool:
 	return is_instance_valid(_photo_raster) or str(library.items.get(current, {}).get("kind", "")) == "gaussian"
 
-## What the bar shows (model_viewer_bar.gd `_state`).
-func snapshot() -> Dictionary:
+var _fps_start := 0
+var _fps_frames := 0
+var _fps_value := 0
+var _fps_last := -1
+
+# Count application frames over short windows so a drag feels responsive.
+# A second snapshot during a redraw must not count another frame.
+func _viewer_fps() -> int:
+	var now := Time.get_ticks_usec()
+	var frame := Engine.get_process_frames()
+	if _fps_last != frame:
+		if frame != _fps_last + 1 or now - _fps_start > 1500000 or _fps_start == 0:
+			_fps_start = now
+			_fps_frames = 0
+			_fps_value = roundi(Engine.get_frames_per_second())
+		else:
+			_fps_frames += 1
+			if now - _fps_start >= 350000:
+				_fps_value = roundi(_fps_frames * 1000000.0 / (now - _fps_start))
+				_fps_start = now
+				_fps_frames = 0
+		_fps_last = frame
+	return _fps_value
+
+func _drawn_count(entry: Dictionary) -> int:
+	if entry.has("gaussian") and entry.gaussian.viewer_limit >= 0:
+		return entry.gaussian.drawn_count()
+	if _shown_count > 0 and _shown_count < int(entry.get("splats", 0)): return _shown_count
+	return int(entry.get("drawn", 0)) if entry.get("sampled", false) else 0
+
+## What the bar shows (model_viewer_bar.gd `_state`). Looking up thumbnails is only needed on the shelf.
+func snapshot(include_shelf: bool = true) -> Dictionary:
 	var entry := item()
 	var node: Node3D = entry.get("node") if not entry.is_empty() else null
 	var scale_now: float = node.global_basis.get_scale().x if node else 1.0
@@ -969,6 +1052,13 @@ func snapshot() -> Dictionary:
 		"person": person, "box": box, "locked": locked, "kept": bool(library.items.get(current, {}).get("kept", false)), "status": status, "progress": progress,
 		"has_previous": source.size() > 1, "has_next": source.size() > 1}
 	state["gaussian"] = _is_gaussian()
+	if entry.has("gaussian"):
+		state["gaussian_limit"] = entry.gaussian.viewer_limit
+		state["minimum"] = entry.gaussian.viewer_minimum
+		state["default_limit"] = entry.gaussian.default_point_limit()
+		state["available"] = int(entry.resident)
+		state["point_limit"] = entry.gaussian.point_limit()
+		state["fps"] = _viewer_fps()
 	state["generated"] = is_instance_valid(_photo_raster)
 	state["gaussian_ready"] = decor != null and not entry.is_empty() and _photo_save == null
 	state["can_export_photo"] = _can_export_photo()
@@ -977,10 +1067,11 @@ func snapshot() -> Dictionary:
 	var limit := _preview_scale_limit(float(entry.longest)) if node else INF
 	state["limited_sizes"] = SCALES.keys().filter(func(mode): return float(SCALES[mode]) > limit)
 	state["splats"] = int(entry.get("splats", 0))
-	state["drawn"] = int(entry.get("drawn", 0)) if entry.get("sampled", false) else 0
+	state["drawn"] = _drawn_count(entry)
 	state["animation"] = animation.snapshot()
 	state["joints"] = joints.snapshot()
 	state["pose_names"] = library.items.get(current, {}).get("poses", {}).keys()
 	state["pose_name"] = _pose_name
-	state["shelf"] = {"recent": _shelf_rows("recent").map(_card), "items": _shelf_rows("items").map(_card), "folder": folder.map(_card)}
+	if include_shelf:
+		state["shelf"] = {"recent": _shelf_rows("recent").map(_card), "items": _shelf_rows("items").map(_card), "folder": folder.map(_card)}
 	return state

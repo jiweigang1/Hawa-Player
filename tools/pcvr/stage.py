@@ -11,7 +11,7 @@ import shutil
 import sys
 import tarfile
 from isolation import ROOT, PROJECT, git, tree, check_reference, digest, safe
-from flat import portable_script, web_page_shader, video_pair_shader, chroma_shader
+from flat import portable_script, web_page_shader, video_pair_shader, chroma_shader, coordinates_shader
 
 sys.path.insert(0, str(ROOT / "tools"))
 from check_image_transfers import EXCEPTIONS, violations
@@ -121,6 +121,11 @@ def settings(source, entry, renderer, mode="Player", build="Debug"):
             lines.append("openxr/startup_alert=false")
     if seen != set(replacements) or lines.count("openxr/startup_alert=false") != 1:
         raise ValueError("Review changed Godot configuration")
+    # Many sites answer on IPv4 and IPv6. The engine tries one address after the other and waits for
+    # each this long: at its own 30 seconds a PC whose IPv6 leads nowhere never reaches the next one.
+    if "[network]" in lines:
+        raise ValueError("Review PC network limits")
+    lines.extend(["", "[network]", "limits/tcp/connect_timeout_seconds=5"])
     if mode == "Player":
         if "[debug]" in lines:
             raise ValueError("Review PC logging overrides")
@@ -207,7 +212,7 @@ def materialize(project, files, revision):
             raise ValueError("Conflicting input: " + name)
         seen.add(dest.casefold())
         out = project / dest
-        if out.suffix in (".gd", ".tscn", ".tres", ".godot", ".gdshader", ".cfg"):
+        if out.suffix in (".gd", ".tscn", ".tres", ".godot", ".gdshader", ".gdshaderinc", ".cfg"):
             text = payload.decode("utf-8-sig")
             if name.startswith(PROJECT):
                 check_reference(name, text)
@@ -217,6 +222,8 @@ def materialize(project, files, revision):
                     payload = chroma_shader(text).encode("utf-8")
                 elif dest == "shaders/web_browser_page.gdshader":
                     payload = web_page_shader(text).encode("utf-8")
+                elif dest == "shaders/video_coordinates.gdshaderinc":
+                    payload = coordinates_shader(text.replace("\r\n","\n")).encode("utf-8")
                 if out.suffix == ".gd":
                     original = text.replace("\r\n","\n")
                     text = portable_script(dest, original)
@@ -326,7 +333,7 @@ def stage(run, mode, revision, renderer, imports=None, build="Debug"):
                                    "app/pcvr/vault", "app/pcvr/services", "app/pcvr/airplay", *airplay.INPUTS, "app/pcvr/remote", *remote.INPUTS, vault.APACHE, *vault.SHARED, *services.SHARED,
                                    "app/pcvr/portable", "app/pcvr/cloud", "app/pcvr/windows", "cloud/openlist", "third_party/fidelityfx-fsr", "third_party/unity-scene",
                                    "app/pcvr/inference", "third_party/moonshine", "native/unity-scene", "native/xr-layer/picture_glsl.h", "native/mpv/original_frame_core.h", "native/mpv/original_clip_core.h", "native/mpv/json_quote.h", "native/rvm/depth_stabilizer.cpp",
-                                   "native/rvm/depth_stabilizer.h", "native/mpv/include/mpv/quest_subtitle.h", "third_party/bluray/source-lock.json", "native/mpv/patches/libudfread-metadata-file-entry.patch", "native/mpv/pgs_bitmap.h", "native/mpv/pgs_tint.cpp", "native/render-bridge/render_bridge.cpp", "native/render-bridge/ease_fill_shaders.h", "native/rvm/near_edge_fade.h", "native/rvm/near_foreground.h", "native/rvm/photo_rotation.h", "native/rvm/photo_depth.h", "native/rvm/photo_depth.cpp",
+                                   "native/rvm/depth_stabilizer.h", "native/mpv/include/mpv/quest_subtitle.h", "third_party/bluray/source-lock.json", "native/mpv/patches/libudfread-metadata-file-entry.patch", "native/mpv/insv", "native/mpv/pgs_bitmap.h", "native/mpv/pgs_tint.cpp", "native/render-bridge/render_bridge.cpp", "native/render-bridge/ease_fill_shaders.h", "native/rvm/near_edge_fade.h", "native/rvm/near_foreground.h", "native/rvm/photo_rotation.h", "native/rvm/photo_depth.h", "native/rvm/photo_depth.cpp",
               "native/narration/sense_voice.h", "native/narration/voice_vad.h", "native/narration/speech_segmenter.h",
               "native/narration/ort_environment.h", "native/narration/moss_runtime.h", "native/narration/narration_jni.cpp",
               "native/narration/pcg64.h", "third_party/narration", "models/narration/moss-nano-int8-kv-penalty-20261204", *voices.INPUTS,
@@ -352,6 +359,8 @@ def stage(run, mode, revision, renderer, imports=None, build="Debug"):
     from picture import shaders
     with (project / "pcvr/picture_glsl.gd").open("x",encoding="utf8") as generated:
         generated.write(shaders(revision))
+    import licenses
+    (project / "i18n/licenses.json").write_bytes(licenses.listing(licenses.reader(revision)))
     cfg = (project / CONFIG).read_text(encoding="utf-8-sig")
     if 'config/distribution_channel="standard"' not in cfg or 'config/name="Thru3D Media Player"' not in cfg:
         raise ValueError("Unexpected channel settings")
@@ -370,6 +379,9 @@ def stage(run, mode, revision, renderer, imports=None, build="Debug"):
     dlls = runtime(project, mode in ("Test", "Player"))
     (project / ".godot").mkdir()
     rooms.stage(project, mode in ("Test","Player") and build=="Debug", dlls)
+    if mode in ("Test", "Player"):
+        import gaussian
+        gaussian.stage(project, dlls, revision)
     manifest = {dest: file_hash(project / dest) for dest in files.values()}
     manifest["pcvr/picture_glsl.gd"] = file_hash(project / "pcvr/picture_glsl.gd")
     if imports:

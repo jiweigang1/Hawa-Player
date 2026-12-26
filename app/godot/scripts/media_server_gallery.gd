@@ -80,7 +80,15 @@ func chapter_picture(chapter: Dictionary) -> Dictionary:
 func chapter_eye() -> Dictionary:
 	var node := playback_node()
 	var name := str(node.get("basename", ""))
-	var layout: Dictionary = Naming.complete(Naming.from_metadata(name, node), int(node.get("width", 0)), int(node.get("height", 0)), {}, name)
+	# Chapter cards have no picture check. Only crop an unmarked still if the
+	# user chose size inference alone. Otherwise a flat 2:1 film loses half its picture.
+	var settings: Dictionary = browser.menu.settings_provider.call() if browser.menu.settings_provider.is_valid() else {}
+	var options: Dictionary = settings.get("video_matching", {})
+	var names := bool(options.get("match_filename", true))
+	var stated := Naming.from_metadata(name, node, names)
+	var ratio_only: bool = options.get("match_ratio", false) and not options.get("match_frames", true)
+	var layout: Dictionary = Naming.complete(stated, int(node.get("width", 0)), int(node.get("height", 0)), {},
+		name if names else "", ratio_only)
 	if not layout.stereo: return {}
 	return {"top_bottom": layout.top_bottom, "second": layout.swap, "half": layout.stereo_half}
 
@@ -115,11 +123,15 @@ func version_node(base: Dictionary) -> Dictionary:
 		if version.get("default_version", false): return _current_progress(base.merged(version, true))
 	return _current_progress(base.merged(choices[0], true))
 
+func card_progress(node: Dictionary) -> Dictionary:
+	if browser.server.get("provider") != "emby" or node.get("container", false): return node
+	return _current_progress(node)
+
 func _current_progress(node: Dictionary) -> Dictionary:
 	# Retained detail pages can predate the current viewing session. Use the
 	# selected version's latest local record for both its caption and Play action.
 	var local: Dictionary = browser.menu.Presentation.local_record(browser.menu.catalog, str(node.get("uri", "")))
-	return node.merged({"position_ms": int(local.get("position_ms", 0))}, true) if not local.is_empty() else node
+	return node.merged({"position_ms": int(local.get("position_ms", 0))}, true) if browser.menu.Presentation.use_local_progress(node, local) else node
 func part_picture(part: Dictionary) -> Dictionary:
 	return part.merged({"cover_image": part.get("part_image", part.get("cover_image", {}))}, true)
 

@@ -7,6 +7,9 @@ class Harness extends "res://pcvr/main.gd":
 class ColdDepth extends RefCounted:
 	var worker: RefCounted:
 		get: return self
+	var active := "depth"
+	var depth_flags := 24
+	var patient := false
 	var force_cpu := false
 	var cpu := false
 	var verified := false
@@ -121,8 +124,9 @@ func stored(web: Object) -> Dictionary:
 var changes := 0
 var last_tick := -1
 
-func _probe_tick(image: Image) -> void:
-	var tick := image.get_pixel(image.get_width()*98/100,image.get_height()*98/100).to_rgba32()
+func _probe_tick() -> void:
+	var web: Object = files.pc_web
+	var tick: int = web.page_image(Rect2i(Vector2i(web.frame.get_size()*0.98),Vector2i.ONE)).get_pixel(0,0).to_rgba32()
 	if last_tick>=0 and last_tick!=tick: changes+=1
 	last_tick = tick
 
@@ -131,7 +135,7 @@ func run() -> void:
 	var marker := Image.create(4,4,false,Image.FORMAT_RGBA8)
 	var packet := {"success":true,"surface":1,"window":2,"pixel_width":4,"pixel_height":4,
 		"state":{"loading":false,"tab_id":1,"navigation":23}}
-	var previous := {"image":marker,"hwnd":2,"epoch":1,"tab":1,"nav":22}
+	var previous := {"image":marker,"ticket":0,"size":Vector2i(4,4),"hwnd":2,"epoch":1,"tab":1,"nav":22}
 	guard.pending = previous
 	guard.confirm(packet)
 	check(not packet.has("image") and guard.pending.is_empty(),"Reject pixels pulled during navigation")
@@ -147,6 +151,7 @@ func run() -> void:
 	var library: Node = app.recent_menu
 	files = library.platform
 	files.set_playback_privacy("local",false)
+	files.pc_web.clear_history() # an earlier run ends with some
 	check(http.listen(0,"127.0.0.1")==OK,"Loopback HTTP")
 	library._activate(library.NAV_BASE+library.Section.WEB)
 	check(library.section==library.Section.WEB and library.web_browser.supported(),"Original web section")
@@ -236,21 +241,21 @@ func run() -> void:
 		var cold := ColdDepth.new()
 		var surface: Node = window.surface
 		var size := Vector2i(512,288)
-		surface._first_depth(cold,files.pc_web,size)
-		check(not surface._preview_job,"Fast startup does not launch a preview")
+		surface._early("depth",cold,files.pc_web,size)
+		check(surface._stand_ins.is_empty(),"Fast startup does not launch a preview")
 		cold.submitted -= 3000
 		until = Time.get_ticks_msec()+15000
 		var early: Dictionary = {}
 		while not early.has("data") and Time.get_ticks_msec()<until:
-			early = surface._first_depth(cold,files.pc_web,size)
+			early = surface._early("depth",cold,files.pc_web,size)
 			await process_frame
 		check(early.get("backend")=="CPU" and early.get("data",[]).size()==2*size.x*size.y,"CPU preview while GPU initializes")
-		var preview_pid := int(surface._preview_job.worker.child.get("pid",0)) if surface._preview_job else 0
+		var preview_pid := int(surface._stand_ins.depth.worker.child.get("pid",0)) if surface._stand_ins.has("depth") else 0
 		app.focused = false
 		app._sync_xr()
 		await process_frame
 		await process_frame
-		check(not surface._preview_job and preview_pid>0,"Temporary inference released on focus loss")
+		check(surface._stand_ins.is_empty() and preview_pid>0,"Temporary inference released on focus loss")
 		app.focused = true
 		app._sync_xr()
 		until = Time.get_ticks_msec()+4000

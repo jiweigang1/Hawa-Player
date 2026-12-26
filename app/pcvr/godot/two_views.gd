@@ -30,9 +30,9 @@ static func remote_disc(uri: String, title: String) -> bool:
 func wanted(video: Node, uri: String, title: String, metadata: Dictionary, restore: bool) -> int:
 	if remote_disc(uri,title): return TITLE if _flat.has(uri) else DISC
 	if _flat.has(uri): return FLAT
-	var saved: Dictionary = video.mode_memory.lookup(uri) if restore and video.ModeMemory.Privacy.settings_allowed(uri) else {}
+	var saved: Dictionary = video._matching_memory(video.mode_memory.lookup(uri)) if restore and video.ModeMemory.Privacy.settings_allowed(uri) else {}
 	if saved.has("frame_sequential"): return LEFT if saved.frame_sequential else FLAT
-	if saved.is_empty() and Naming.from_metadata(title if not title.is_empty() else uri.get_file().uri_decode(),metadata).get("frame_sequential",false): return LEFT
+	if saved.is_empty() and Naming.from_metadata(title if not title.is_empty() else uri.get_file().uri_decode(),metadata,video.match_filename).get("frame_sequential",false): return LEFT
 	return AUTO
 
 func ask(stream: Object, views: int, playlist := -1) -> void:
@@ -48,7 +48,8 @@ func disc(video: Node, reader: Object, request: Dictionary) -> bool:
 	var views := DISC if stereo and int(request.get("views",AUTO))!=FLAT and not _flat.has(request.uri) else TITLE
 	var stream = ClassDB.instantiate("VideoStreamFFmpeg")
 	ask(stream,views,title[1])
-	video._opening = video.sources._dispatch("stream",reader.image,{"uri":request.uri,"stream":stream,
+	video._opening = video.sources.prepare(request.uri,request.get("audio",-1),_disc_ready.bind(video,reader,request,views),false,views,stream) \
+		if reader.image.has("network") else video.sources._dispatch("stream",reader.image,{"uri":request.uri,"stream":stream,
 		"audio":request.get("audio",-1),"gpu":stream.supports_gpu()},_disc_ready.bind(video,reader,request,views))
 	video._began("reading_disc")
 	return video._opening>0
@@ -58,7 +59,10 @@ func _disc_ready(stream: VideoStream, video: Node, reader: Object, request: Dict
 		request.views = views
 		video._network_ready(stream,request)
 		return
-	_plain[[request.uri,int(reader.report.playlist)]] = true
+	# A server that did not answer this time says nothing about the title.
+	var why: Dictionary = video.sources.open_facts
+	if why.get("kind","") not in ["timeout","source","read"] and int(why.get("status",0))<400 and not int(why.get("fault",0)):
+		_plain[[request.uri,int(reader.report.playlist)]] = true
 	video._opening = 0
 	request.erase("views")
 	video._dvd_stream(reader,request)
@@ -123,7 +127,7 @@ func _settle(video: Node, request: Dictionary, switching: bool, saved: Dictionar
 static func _renumber(video: Node) -> void:
 	var now := {"audio":[],"sub":[]}
 	for row: Dictionary in video._desktop_texture.get_meta("pcvr_tracks",[]): now[row.type].append(row)
-	video._audio_tracks.assign(now.audio)
+	video._audio_tracks.assign(now.audio+video._audio_tracks.filter(func(row): return row.get("external",false)))
 	var shown: Array = video._captions.tracks.filter(func(row): return not row.has("path"))
 	if shown.size()!=now.sub.size(): return
 	var moved := {}
@@ -165,6 +169,8 @@ func leave(video: Node, layout: int) -> void:
 func _reopen(video: Node, how: Dictionary) -> bool:
 	video._cancel_candidate()
 	var order: int = video._audio_tracks.find_custom(func(row): return row.id==int(video._desktop_texture.get_meta("pcvr_audio",0)))
+	var playing: Dictionary = video._audio_tracks[order] if order>=0 else {}
+	if playing.get("external",false) and video.audio_track_id: how.sound = {"id":playing.id,"name":playing.title}
 	return video._pc_reopen(SOUND-order if order>=0 and video.audio_track_id else video.audio_track_id,video.audio_volume,video.audio_muted,how)
 
 ## A stream can say that its pictures alternate, and a paired one can break down or fall behind.

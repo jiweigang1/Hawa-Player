@@ -5,11 +5,21 @@ const MUSIC := preload("res://scripts/background_audio_catalog.gd").EXTENSIONS
 const IMAGE_EXTENSIONS := preload("res://scripts/image_info.gd").EXTENSIONS
 const Scenes := preload("res://scripts/scene_import/scene_import_library.gd")
 const Props := preload("res://scripts/scene_import/scene_props_library.gd")
+const DecorStereo := preload("res://pcvr/decor_stereo.gd")
 const TEXT := preload("res://pcvr/captions.gd")
 const PAGE := 1000
 const PAGE_PREFIX := "pcvr-page://"
 var _latest := 0
 var _guard := Mutex.new()
+
+func photo_cache_usage() -> String:
+	return DecorStereo.usage()
+
+func clear_photo_cache() -> void:
+	DecorStereo.clear_cache()
+
+func clear_photo_preview_cache() -> void:
+	DecorStereo.clear_cache()
 
 # Optional shortcuts only. Windows resolves mounted SMB paths with the
 # current user's session. Do not probe servers or request/store passwords.
@@ -31,10 +41,14 @@ static func shortcuts(value: String) -> Array:
 		if result.size() >= 32: break
 	return result
 
+## How the address of everything in a folder begins. Windows paths are encoded whole.
+static func below(uri: String) -> String:
+	return uri+"%2F" if uri.begins_with("file://") else uri.trim_suffix("/")+"/"
+
 static func media_kind(name: String) -> String:
 	var ext := name.get_extension().to_lower()
 	if ext in IMAGE_EXTENSIONS: return "image"
-	if ext in VIDEO_EXTENSIONS or ext=="iso": return "video"
+	if ext in VIDEO_EXTENSIONS or ext in ["iso","strm"]: return "video"
 	if ext in MUSIC: return "audio"
 	if ext in BOOK_FORMATS: return "book"
 	if ext in preload("res://pcvr/volume.gd").FORMATS: return "archive"
@@ -108,7 +122,7 @@ func _folder(id: int, key: String, subtitle: bool) -> void:
 			var ext := name.get_extension().to_lower()
 			var scene := Scenes.supported(name) or Props.viewable(name)
 			var index := preload("res://scripts/disc_titles.gd").folder_index(name)
-			var include := (TEXT.CODECS.has(ext) or TEXT.BITMAP.has(ext)) if subtitle else ext in preload("res://pcvr/volume.gd").FORMATS or ext=="pdf" or index or ext=="iso" or scene or ext in VIDEO_EXTENSIONS or ext in IMAGE_EXTENSIONS or ext in MUSIC or ext in BOOK_FORMATS
+			var include := (TEXT.CODECS.has(ext) or TEXT.BITMAP.has(ext)) if subtitle else ext in preload("res://pcvr/volume.gd").FORMATS or ext=="pdf" or index or ext in ["iso","strm"] or scene or ext in VIDEO_EXTENSIONS or ext in IMAGE_EXTENSIONS or ext in MUSIC or ext in BOOK_FORMATS
 			if name not in [".", ".."] and (folder or include):
 				var row := {"id": full, "title": name, "container": folder, "can_delete": false, "can_rename": false}
 				if folder and name.to_upper()=="BDMV" and FileAccess.file_exists(full.path_join("index.bdmv")):
@@ -126,6 +140,7 @@ func _folder(id: int, key: String, subtitle: bool) -> void:
 			name = dir.get_next()
 		dir.list_dir_end()
 		if not _obsolete(id):
+			if not subtitle: rows = preload("res://pcvr/recording.gd").leave_out(rows)
 			rows.sort_custom(func(a, b):
 				if a.container != b.container: return a.container
 				return str(a.title).naturalnocasecmp_to(str(b.title)) < 0)
@@ -133,6 +148,10 @@ func _folder(id: int, key: String, subtitle: bool) -> void:
 			var storage = ClassDB.instantiate("PcvrStorage") if ClassDB.class_exists("PcvrStorage") else null
 			for row in result.entries:
 				if _obsolete(id): break
+				if row.container and storage and not subtitle:
+					row.delete_uri = video_uri(row.id)
+					row._stamp = storage.folder_stamp(row.id)
+					row.can_delete = not row._stamp.is_empty()
 				if not row.container:
 					row.size = maxi(0, FileAccess.get_size(row.id))
 					row.modified = FileAccess.get_modified_time(row.id) * 1000

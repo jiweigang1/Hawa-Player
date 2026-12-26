@@ -110,19 +110,19 @@ static func session(owner: Node) -> Dictionary:
 			if video.media.playback.has(field): media.playback[field] = video.media.playback[field]
 		var texture: Texture2D = video._desktop_texture
 		if texture:
-			for field in ["d3d11","gpu","present_us","decode_us","read_us","reuse_us","busy","switches","drains"]:
+			for field in ["d3d11","gpu","present_us","decode_us","read_us","reuse_us","busy","switches","drains","dolby_profile","dolby_layer","fel"]:
 				if texture.has_meta("pcvr_"+field): media[field] = texture.get_meta("pcvr_"+field)
 		media.merge({"geometry":video.geometry,"stereo_sbs":video.stereo_sbs,"top_bottom":video.top_bottom,
 			"depth":video.depth_requested,"depth_on":video.depth_enabled,"alpha":video.alpha_requested,"alpha_on":video.alpha_enabled,
 			"suspended":video._suspended,"seeking":video.control.in_flight!=0,"duration_ms":video.control.duration_ms})
 		var worker: Object = video.vision.worker
-		media.inference = {"backend":str(worker.backend).to_lower(),"completed":video.vision.completed,"cpu_only":worker.force_cpu}
+		media.inference = {"backend":str(video.vision._live().backend).to_lower(),"completed":video.vision.completed,"cpu_only":worker.force_cpu}
 		out.video = media
 		var files: Node = video.sources
 		if is_instance_valid(files) and files.get("pc_web"):
 			var web: Object = files.pc_web
 			out.web = {"active":web.active,"hidden":web.hidden,"frames":web.frame_number,"capture":web.capture_stats.duplicate(),
-				"state":"loading" if web.state.get("loading",false) else "ready","tabs":web.state.get("tab_list",[]).size(),
+				"state":"loading" if web.state.get("loading",false) else "ready","tabs":web.state.get("tab_list",[]).size(),"windows":files.pc_windows.ids().size(),
 				"error":web.state.get("error",""),"reason":web.state.get("error_reason",""),"http_status":web.state.get("http_status",0)}
 		if is_instance_valid(files) and files.get("_index"): out.library = files._index.status()
 	return scrub(out)
@@ -130,7 +130,7 @@ static func session(owner: Node) -> Dictionary:
 static func summary() -> Dictionary:
 	var out := {"engine":Engine.get_version_info().string,"gpu":RenderingServer.get_video_adapter_name(),
 		"driver":RenderingServer.get_video_adapter_vendor(),"renderer":RenderingServer.get_current_rendering_method(),
-		"version":ProjectSettings.get_setting("application/config/version"),"windows":OS.get_version(),"language":I18n.language,
+		"version":ProjectSettings.get_setting("application/config/version"),"windows":OS.get_version(),"language":I18n.language,"system_locale":OS.get_locale(),
 		"cpu":OS.get_processor_name(),"threads":OS.get_processor_count(),"memory_mb":int(OS.get_memory_info().get("physical",0))/1048576,
 		"video_memory_mb":int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))/1048576,
 		"fps":Engine.get_frames_per_second(),"uptime_s":Time.get_ticks_msec()/1000,"xr":XRServer.primary_interface!=null}

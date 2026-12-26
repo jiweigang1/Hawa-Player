@@ -15,6 +15,12 @@ internal object SubtitleTextSources {
         return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(SubtitleEncoding.MAX_BYTES+1) }
     }
 
+    fun comments(bytes: ByteArray): JSONObject {
+        val result = JSONObject()
+        SidecarDanmaku.parse(bytes).forEach { (n, packet) -> result.put(n.toString(), packet) }
+        return JSONObject().put("segments", result)
+    }
+
     fun sidecar(video: Path): JSONObject {
         require(video.isAbsolute && Files.isRegularFile(video, NOFOLLOW_LINKS))
         val parent = video.parent
@@ -57,7 +63,7 @@ internal class PlayerSession : AutoCloseable {
         }
     }
     private val test = NetworkProxyTestConnection()
-    private var book: Book? = null
+    private val books = WindowsBooks()
     private var pages: WebBrowserLibrary? = null
     private var pageData: String? = null
 
@@ -142,7 +148,8 @@ internal class PlayerSession : AutoCloseable {
             "finish" -> JSONObject().also { renderer!!.finish(token) }
             "detach" -> JSONObject().also { renderer?.detach() }
             "publish" -> JSONObject().also { renderer!!.publish(q.getJSONObject("state")) }
-            "sidecar" -> SubtitleTextSources.sidecar(Path.of(q.getString("path")))
+            "sidecar" -> if (q.has("bytes")) SubtitleTextSources.comments(java.util.Base64.getDecoder().decode(q.getString("bytes")))
+                else SubtitleTextSources.sidecar(Path.of(q.getString("path")))
             "proxy" -> {
                 val settings = try {
                     if (q.has("json")) ProxySettings.parse(q.getString("json")) else ProxySettings.DEFAULT
@@ -158,20 +165,11 @@ internal class PlayerSession : AutoCloseable {
                 val policy = if (q.optString("scope") == "browser") NetworkProxy.browser else NetworkProxy.playback
                 JSONObject().put("url", policy.proxyUrlFor(q.getString("url")))
             }
-            "book" -> {
-                book?.close()
-                book = null
-                val path = Path.of(q.getString("path"))
-                require(path.isAbsolute && Files.isRegularFile(path, NOFOLLOW_LINKS) && Books.named(path.fileName.toString()))
-                val opened = Books.open(path.toFile(), path.fileName.toString())
-                book = opened
-                JSONObject().put("title",opened.title).put("language", opened.language)
-                    .put("chapters", JSONArray(opened.chapters.map { it.title }))
-                    .put("contents", JSONArray(opened.contents.map { JSONObject().put("title", it.title)
-                        .put("chapter", it.chapter).put("anchor", it.anchor).put("depth", it.depth) }))
-            }
+            "book" -> books.open(q)
+            "book_turn" -> JSONObject().also { books.turn(q.getString("at"), q.optBoolean("end")) }
+            "book_finish" -> JSONObject().also { books.finish() }
             "chapter" -> {
-                val flow = book!!.chapters[q.getInt("index")].flow
+                val flow = books.book!!.chapters[q.getInt("index")].flow
                 JSONObject().put("blocks", JSONArray(flow.blocks.map {
                     when (it) {
                         is BookBlock.Text -> JSONObject().put("text", it.text).put("heading", it.heading).put("centered", it.centered)
@@ -181,14 +179,23 @@ internal class PlayerSession : AutoCloseable {
             }
             "book_image" -> {
                 // Only return resources referenced by the selected, parsed chapter.
-                val flow = book!!.chapters[q.getInt("chapter")].flow
+                val flow = books.book!!.chapters[q.getInt("chapter")].flow
                 val block = flow.blocks[q.getInt("block")] as BookBlock.Image
-                val image = book!!.resource(block.path)
+                val image = books.book!!.resource(block.path)
                 JSONObject().also { if (image != null && image.size in 1..8*1024*1024)
                     it.put("bytes",java.util.Base64.getEncoder().encodeToString(image)) }
             }
-            "book_search" -> BookSearch.find(book!!, q.getString("query"), 100) { false }
-            "book_excerpt" -> JSONObject().put("text", BookSearch.excerpt(book!!, q.getString("at")))
+            "book_cover" -> {
+                // Same choice as ReadingCover.kt: the declared cover, or the first picture.
+                val book = books.book!!
+                val path = (book as? EpubBook)?.coverPath ?: book.chapters.asSequence().flatMap { it.flow.blocks.asSequence() }
+                    .filterIsInstance<BookBlock.Image>().firstOrNull()?.path
+                val image = path?.let(book::resource)
+                JSONObject().also { if (image != null && image.size in 1..8*1024*1024)
+                    it.put("bytes",java.util.Base64.getEncoder().encodeToString(image)) }
+            }
+            "book_search" -> BookSearch.find(books.book!!, q.getString("query"), 100) { false }
+            "book_excerpt" -> JSONObject().put("text", BookSearch.excerpt(books.book!!, q.getString("at")))
             "speech" -> {
                 val language = NarrationPolicy.language(q.getString("language"))
                 val voice = q.getString("voice")
@@ -221,6 +228,6 @@ internal class PlayerSession : AutoCloseable {
     override fun close() {
         receiver?.close()
         test.close()
-        book?.close()
+        books.close()
     }
 }

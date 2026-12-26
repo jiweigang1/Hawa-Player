@@ -19,12 +19,13 @@ from isolation import ROOT, safe
 JNI = ROOT/"app/pcvr/airplay/jni.json"
 DIRECT = """PcTrail AirplayPackets MirrorAudioFormat CastMirrorLease ArchiveUnlocks ListeningPolicy ListeningCueCache ListeningTaskSpec ListeningTaskPolicy
 SubtitleEncoding MediaServerClient MediaLibraryPresentation MediaServerConnectTrace
-MediaServerPlayback PlaybackPrivacy EmbyClient PlexClient PlexAuth PlexConnectionSelector XbvrClient KomgaClient KomgaStars
+MediaServerPlayback PlaybackPrivacy EmbyClient PlexClient PlexAuth PlexConnectionSelector XbvrClient KomgaClient KomgaStars KomgaProgress KomgaWebPub MediaArtworkFile
 RemoteMediaHttp MediaServerDiscovery BilibiliDanmaku PhoneForm SidecarDanmaku DlnaRenderer CastTrail NetworkProxyTestConnection
 BookSource BookMarkup BookMobi BookSearch MediaFileMove CaptureFormat ClipExportName
-DvdFolderSource BlurayFolderImage BlurayFolderSource IsoMetadataMemory""".split()
+DvdFolderSource BlurayFolderImage BlurayFolderSource IsoMetadataMemory
+DiscVolumeCheck DiscNavigationCheck DiscStreamRecovery DiscPreflightRetry Mp4BoxCheck SmbIdentity SmbLanScan SmbLocate""".split()
 PARTS = """AirplayNative ArchiveBridge CoWatchVoice NarrationPolicy ListeningModels SidecarAudio CloudSortedPages
-SubtitleExport MediaServerPreview MediaKinds DlnaReceiver MediaDeletePolicy""".split()
+SubtitleExport MediaServerPreview MediaKinds DlnaReceiver MediaDeletePolicy SmbNames""".split()
 PARTS.extend(remote_kotlin.NAMES)
 PARTS.extend(library_kotlin.NAMES)
 DIRECT.extend(subtitle_kotlin.DIRECT + speech_kotlin.DIRECT)
@@ -107,6 +108,9 @@ def assemble(work):
     if len(constants) != 2:
         raise ValueError("Review Android microphone format")
     parts["CoWatchVoice"] = PREFIX + "import kotlin.math.*\nprivate object CoWatchVoice {\n" + "\n".join(constants)+"\n}\n"+voice
+    # The names' own reading of an address; the rest of that class belongs to the headset's SMB client.
+    parts["SmbNames"] = PREFIX + "internal object SmbNames {\n    private const val SMB_PORT = 445\n" + \
+        part("SmbNames", "        fun host(server: String): String =", "        fun kind(") + "}\n"
     parts.update(remote_kotlin.assemble(part, PREFIX))
     parts.update(library_kotlin.assemble(part, PREFIX))
     assert parts.keys() == set(PARTS)
@@ -152,7 +156,10 @@ internal fun playbackHeaders(account: MediaServerAccount): String {
             MediaServerPreview.cell?.let { reply.put("pc_cell", org.json.JSONArray(it.toList())) }
         }
     }""")
-    parts["WindowsPages"] = "package org.vrpassthroughplayer.plugin\n\n" + "internal " + part("KomgaReading","    fun pageBytes(", "\n}").lstrip()
+    # What of the reading mode's server access is free of Android's context.
+    parts["KomgaReading"] = PREFIX + "\nimport org.json.JSONObject\n\ninternal object KomgaReading {\n" + "\n".join(
+        part("KomgaReading", start, end) for start, end in (("    fun requireReady(", "\n    /** BookBridge consumes"),
+        ("    fun restorePage(", "\n    /** Both viewers"), ("    fun pageBytes(", "\n}"))) + "\n}\n"
     session = (SOURCE / "MediaSession.kt").read_text(encoding="utf8")
     marker = "// PCVR_SHARED_MEDIA_ACTIONS"
     if session.count(marker)!=1:

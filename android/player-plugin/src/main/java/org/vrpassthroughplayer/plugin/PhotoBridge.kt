@@ -306,7 +306,7 @@ internal class PhotoBridge(
                 val previewEdge = 8192
                 if (regionSource) metadata.put("region_source", source.path)
                 val memory=PhotoMemory.snapshot()
-                val pixelBudget=memory.output/4
+                val pixelBudget=memory.picture/4
                 require(pixelBudget>0) { "PHOTO_OUT_OF_MEMORY" }
                 var sample = 1
                 while (bounds.outWidth / sample > previewEdge || bounds.outHeight / sample > previewEdge ||
@@ -444,6 +444,10 @@ internal class PhotoBridge(
         }
         connection?.disconnect()
         return true
+    }
+    /** A lease on a displayed still, for [PhotoDetail]; the taker releases it. */
+    fun lease(id: Int): PhotoSource? = synchronized(PhotoCache.lock) {
+        if (closed) null else files[id]?.takeIf { !it.animation && !it.nativeStereo }?.retain()
     }
     fun adopt(id: Int, file: File, nativeStereo: Boolean = false): Boolean {
         if (closed || !file.isFile) return false

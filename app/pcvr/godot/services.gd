@@ -5,6 +5,7 @@ const LIMIT := 48 * 1024 * 1024
 var child := {}
 var thread: Thread
 var started := 0
+var patience := 60000
 # Immutable while the player runs. Saving a new policy only changes next launch.
 static var active_policy := ""
 
@@ -30,7 +31,7 @@ class PipeDeadline:
 				return
 			var due: int = shared.due
 			if due and Time.get_ticks_msec()>=due:
-				if OS.is_process_running(shared.pid): OS.kill(shared.pid)
+				if OS.is_process_running(shared.pid): preload("res://pcvr/children.gd").end(shared.pid)
 				shared.due = 0
 			shared.waiting = due==0
 			shared.mutex.unlock()
@@ -65,16 +66,24 @@ var _deadline: PipeDeadline
 
 func _bounded(packet: Dictionary) -> Dictionary:
 	if not _deadline: _deadline = PipeDeadline.new()
-	var timeout := 5000 if packet.get("op") in ["status","foreground","publish"] else 60000
+	var timeout := 5000 if packet.get("op") in ["status","foreground","publish"] else patience
 	if not _deadline.arm(child.pid,timeout): return {}
 	var result := _exchange(child.stdio,packet)
 	_deadline.disarm()
 	return result
 
+func running() -> bool: return not child.is_empty() and OS.is_process_running(child.pid)
+
+## From another thread than the one that waits for an answer, or is about to ask: it gets none.
+var aborted := false
+func abort() -> void:
+	aborted = true
+	if running(): preload("res://pcvr/children.gd").end(child.pid)
+
 func close() -> void:
 	_deadline = null
 	if thread:
-		if thread.is_alive() and OS.is_process_running(child.pid): OS.kill(child.pid)
+		if thread.is_alive() and OS.is_process_running(child.pid): preload("res://pcvr/children.gd").end(child.pid)
 		thread.wait_to_finish()
 		thread = null
 	child.clear()
@@ -82,11 +91,12 @@ func close() -> void:
 func _open() -> bool:
 	if not child.is_empty(): return true
 	if not FileAccess.file_exists(program()): return false
-	child = OS.execute_with_pipe(program(),[],true)
+	child = preload("res://pcvr/children.gd").start(program(),[])
 	return not child.is_empty()
 
-func begin(packet: Dictionary) -> bool:
+func begin(packet: Dictionary,wait_ms := 60000) -> bool:
 	if thread or not _open(): return false
+	patience = wait_ms
 	thread = Thread.new()
 	started = Time.get_ticks_msec()
 	if thread.start(_exchange.bind(child.stdio,packet))==OK: return true
@@ -97,7 +107,7 @@ func begin(packet: Dictionary) -> bool:
 func poll() -> Variant:
 	if not thread: return {}
 	if thread.is_alive():
-		if Time.get_ticks_msec()-started<60000: return null
+		if Time.get_ticks_msec()-started<patience: return null
 		close()
 		return {}
 	var result: Dictionary = thread.wait_to_finish()
@@ -105,7 +115,8 @@ func poll() -> Variant:
 	return _accept(result)
 
 func send(packet: Dictionary) -> Dictionary:
-	if thread or not _open(): return {}
+	if aborted or thread or not _open(): return {}
+	if aborted: preload("res://pcvr/children.gd").end(child.pid)
 	return _accept(_bounded(packet))
 
 func _accept(result: Dictionary) -> Dictionary:
@@ -127,7 +138,7 @@ func transact(packet: Dictionary, storage: Callable) -> Dictionary:
 	return {}
 
 func _exchange(pipe: FileAccess,packet: Dictionary) -> Dictionary:
-	if not active_policy.is_empty() and (packet.get("op","") in ["media","proxy","proxy_for","fetch","move","subtitle_run"] or str(packet.get("op","")).begins_with("web_")):
+	if not active_policy.is_empty() and (packet.get("op","") in ["media","proxy","proxy_for","fetch","move","subtitle_run","book"] or str(packet.get("op","")).begins_with("web_")):
 		if active_policy!="invalid" or packet.op!="proxy":
 			packet = packet.merged({"proxy":active_policy},true)
 	var data := JSON.stringify(packet).to_utf8_buffer()

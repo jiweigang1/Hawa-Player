@@ -16,6 +16,7 @@ const Policy := preload("res://scripts/media_privacy.gd")
 const Sweep := preload("res://tests/test_player_menu_activation_sweep.gd")
 const MediaServers := preload("res://tests/test_media_servers.gd")
 const Servers := preload("res://scripts/media_server_browser.gd")
+var video_targets := Player.bar_targets()
 var checks := 0
 var failures: Array[String] = []
 
@@ -54,9 +55,10 @@ func visible_actions(menu: Node3D, measure := false) -> Dictionary:
 		if not button.node.is_visible_in_tree(): continue
 		var id: int = button.target
 		if id in [Player.MORE, Player.EDIT, Player.FOLD, Library.Chrome.FEATURE]: continue
+		if button.get("resting", false): continue # what the film cannot use now, greyed in the user's place
 		if not result.has(id): result[id] = []
 		result[id].append(button.enabled)
-		if measure and button.enabled and (Player.TARGETS.has(id) or (menu is Library and id >= Library.NAV_BASE and id < Library.NAV_BASE + Library.NAV.size())):
+		if measure and button.enabled and (video_targets.has(id) or (menu is Library and id >= Library.NAV_BASE and id < Library.NAV_BASE + Library.NAV.size())):
 			var aim := ray(button)
 			var hit: Dictionary = menu.ray_hit(aim[0], aim[1])
 			check(hit.get("target") == id, "ray parity for %d got %s" % [id, hit.get("target")])
@@ -68,7 +70,10 @@ func preferences() -> void:
 	config.set_value("ui", "layout", "future")
 	config.set_value("ui", "player_toolbar", {"version":2, "slots":[]})
 	prefs.restore(config)
-	check(not prefs.modern() and prefs.toolbar == Prefs.DEFAULT_BAR, "safe defaults")
+	check(prefs.modern() and prefs.toolbar == Prefs.DEFAULT_BAR, "safe defaults")
+	config.set_value("ui", "layout", "classic")
+	prefs.restore(config)
+	check(not prefs.modern(), "whoever chose Classic keeps it")
 	config.set_value("ui", "layout", "modern")
 	config.set_value("ui", "player_toolbar", {"version":1, "slots":Prefs.LEGACY_BAR})
 	prefs.restore(config)
@@ -76,7 +81,7 @@ func preferences() -> void:
 	config.set_value("ui", "player_toolbar", {"version":1, "slots":["video.picture", "video.picture", "bad", null, "video.volume", "video.pip"]})
 	prefs.restore(config)
 	check(prefs.modern() and prefs.toolbar == ["video.music", "video.picture", "", "", "", "", "video.pip", ""], "unknown and duplicate keys")
-	check(Player.TARGETS.size() == Prefs.ACTIONS.size() and Prefs.ACTIONS.keys().all(func(k): return Player.TARGETS.values().has(k)), "every action is registered exactly once")
+	check(video_targets.size() == Prefs.ACTIONS.size() and Prefs.ACTIONS.keys().all(func(k): return video_targets.values().has(k)), "every action is registered exactly once")
 	var editor := Editor.new()
 	editor.open(prefs)
 	editor.press(Editor.RESET, prefs)
@@ -131,8 +136,14 @@ func photos() -> void:
 		menu.refresh()
 		var baseline := visible_actions(menu)
 		menu.ui_prefs.layout = "modern"
-		menu.refresh()
-		check(visible_actions(menu) == baseline, "photo parity %s" % change)
+		for keys in [["", "", "", "", "", ""], Prefs.DEFAULT_PHOTO_BAR]:
+			menu.ui_prefs.photo_toolbar = keys.duplicate()
+			menu._reset_navigation(); menu.refresh()
+			var actions := visible_actions(menu)
+			menu._activate(Player.MORE)
+			actions.merge(visible_actions(menu), true)
+			menu._activate(Player.MORE)
+			check(image_actions(actions) == baseline, "photo parity %s %s" % [change, keys])
 		check(is_equal_approx(target(menu, 107).rect.get_center().y, 0.215), "photo close in upper row")
 		file_actions(menu)
 		for button in menu._buttons:
@@ -173,7 +184,7 @@ func photos() -> void:
 				check(low > 0.17 and low < 0.26, "photo popup %d stands on the bar: %.3f" % [action, low])
 				click(menu, action)
 				check(not target(menu, 107).is_empty() and not target(menu, menu.PHOTO_PUZZLE).is_empty(), "closing photo popup %d brings the row back" % action)
-			else: check(visible_actions(menu) == baseline, "photo popup %d" % action)
+			else: check(image_actions(visible_actions(menu)) == baseline, "photo popup %d" % action)
 	menu.free()
 	var puzzle := Puzzle.new()
 	root.add_child(puzzle)
@@ -192,6 +203,12 @@ func photos() -> void:
 	check(puzzle.deleting.is_empty() and events.back() == "start", "cancel keeps puzzle")
 	puzzle.free()
 
+## The classic bar has no buttons for the image shortcuts; test_bar_shortcuts.gd has these.
+func image_actions(actions: Dictionary) -> Dictionary:
+	for id in actions.keys():
+		if PhotoHost.PhotoActions.owns(id): actions.erase(id)
+	return actions
+
 func video_popups() -> void:
 	var state := Demo.video_state()
 	state.picture_quality_supported = true
@@ -208,16 +225,16 @@ func video_popups() -> void:
 		for path in ["classic", "pinned", "overflow"]:
 			menu.ui_prefs.layout = "classic" if path == "classic" else "modern"
 			menu.ui_prefs.toolbar = ["", "", "", "", "", "", "", ""]
-			if path == "pinned" and Player.TARGETS.has(action): menu.ui_prefs.toolbar[3] = Player.TARGETS[action]
+			if path == "pinned" and video_targets.has(action): menu.ui_prefs.toolbar[3] = video_targets[action]
 			menu._reset_navigation()
 			menu.refresh()
 			var initial := visible_actions(menu)
-			if path == "overflow" and Player.TARGETS.has(action): click(menu, Player.MORE)
+			if path == "overflow" and video_targets.has(action): click(menu, Player.MORE)
 			click(menu, action)
 			menu.refresh_values()
 			var added := visible_actions(menu)
 			# An overflow command now remains on the bar as well as opening the popup.
-			if path == "overflow" and Player.TARGETS.has(action):
+			if path == "overflow" and video_targets.has(action):
 				check(added.get(action) == [true], "one recent action outside popup")
 				added.erase(action)
 			for id in initial: added.erase(id)
@@ -241,7 +258,7 @@ func offered(menu: Node3D, result: Dictionary) -> void:
 		menu.VR_SPACE_LOCK_OFF: menu.VR_SPACE_LOCK_ON, menu.VR_GAUGES_OFF: menu.VR_GAUGES_ON}
 	if menu is PhotoHost: pairs.merge({menu.PHOTO_GROUND_VERTICAL_OFF: menu.PHOTO_GROUND_VERTICAL_ON, menu.PHOTO_STEADY_OFF: menu.PHOTO_STEADY_ON})
 	for button in menu._buttons:
-		if not button.node.is_visible_in_tree() or menu._choice_tile(button.target): continue
+		if not button.node.is_visible_in_tree() or button.get("resting", false) or menu._choice_tile(button.target): continue
 		var field: Dictionary = menu.choices.targets.get(button.target, {})
 		if field.has("key"): result["field " + str(field.key)] = true
 		elif button.target < menu.SLIDER_RESET_BASE or button.target >= menu.SLIDER_RESET_BASE + 1000: result[pairs.get(button.target, button.target)] = true
@@ -626,6 +643,9 @@ func video() -> void:
 				check(actions.has(menu.CAPTURE_RECORD) and menu._capture_time.visible, "stop and clock always available")
 			menu._activate(Player.MORE)
 			actions.merge(visible_actions(menu, true), true)
+			# The classic bar has no buttons for the controller shortcuts; test_bar_shortcuts.gd has these.
+			for id in actions.keys():
+				if Player.QuickActions.owns(id): actions.erase(id)
 			check(actions == baseline, "video parity %s %s %s" % [changes, keys, baseline.keys().filter(func(k): return baseline[k] != actions.get(k))])
 	state = Demo.video_state()
 	menu.state_provider = func(): return state
@@ -854,7 +874,7 @@ func video_details() -> void:
 	var previous := I18n.language
 	for layout in ["classic", "modern"]:
 		menu.ui_prefs.layout = layout
-		for language in ["zh", "zh_Hant", "en", "ja"]:
+		for language in I18n.ids():
 			I18n.use(language)
 			var state := Demo.video_state()
 			state.bookmark_seekable = true
@@ -1034,7 +1054,7 @@ func files() -> void:
 	menu.section = Library.Section.RECENT
 	menu.load_view_mode("grid")
 	menu.ui_prefs.layout = "modern"
-	for language in ["zh","zh_Hant","ja","en"]:
+	for language in I18n.ids():
 		I18n.use(language)
 		menu.refresh()
 		for item in menu.NAV_ORDER:
@@ -1079,11 +1099,20 @@ func files() -> void:
 			var position := menu.scroll
 			var cols := menu._cols()
 			var before := visible_actions(menu)
+			var classic_actions := before.duplicate(true)
 			var names := menu.rows.map(func(row): return row.title)
 			menu.ui_prefs.layout = "modern"
 			menu.refresh()
-			check(not menu._side.visible and menu._cols() == cols, "source navigation %d" % source)
-			check(before == visible_actions(menu, true), "source %d %s ID/availability" % [source, view])
+			# The wide board holds one more tile a row: the same position shows other files, the same tools.
+			var wide_grid: bool = menu._wide() and cols == Library.COLS
+			check(not menu._side.visible and menu._cols() == (6 if wide_grid else cols), "source navigation %d %s: %d of %d columns" % [source, view, menu._cols(), cols])
+			var after := visible_actions(menu, true)
+			var files := func(actions: Dictionary) -> Array: return actions.keys().filter(func(id): return id >= menu.ROW_BASE and id < menu.ROW_BASE + menu.rows.size())
+			if wide_grid:
+				check(files.call(after).size() >= files.call(before).size(), "source %d shows no fewer files" % source)
+				for id in files.call(before): before.erase(id)
+				for id in files.call(after): after.erase(id)
+			check(before == after, "source %d %s ID/availability" % [source, view])
 			check(is_equal_approx(position, menu.scroll) and names == menu.rows.map(func(row): return row.title), "directory retained")
 			menu.directory_music.report = {"label":"Evening", "added":3, "existing":1, "failed":2}
 			menu.refresh()
@@ -1104,7 +1133,7 @@ func files() -> void:
 			menu.directory_music.report = {}
 			menu.ui_prefs.layout = "classic"
 			menu.refresh()
-			check(menu._side.visible and before == visible_actions(menu), "roundtrip %s" % view)
+			check(menu._side.visible and classic_actions == visible_actions(menu), "roundtrip %s" % view)
 	menu.free()
 
 class PickerPlatform extends Navigation.Platform:
@@ -1179,7 +1208,7 @@ func library_pages() -> void:
 					check(actions == offered, what + ": same actions, %s against %s" % [offered.keys().filter(func(id): return not actions.has(id)), actions.keys().filter(func(id): return not offered.has(id))])
 					page_places(menu, what)
 				menu.free()
-				if platform is Node: platform.free()
+				if not platform is RefCounted: platform.free()
 	I18n.use("en")
 
 ## The same way through a picker and a media page in the modern layout, by ray.
@@ -1298,6 +1327,7 @@ func integration() -> void:
 	var config := ConfigFile.new()
 	config.set_value("appearance", "background", "dark")
 	config.set_value("ui", "language", "en")
+	config.set_value("ui", "layout", "classic") # the poses saved below are at its size
 	config.save(path)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(1280, 800)
@@ -1323,6 +1353,7 @@ func integration() -> void:
 		depth_poses[key] = main.PlaybackMenuDepth.place(base, Transform3D.IDENTITY, mode)
 		main.interface_move.placements[key] = depth_poses[key]
 	menu.visible = true
+	main.ui_prefs.library_zoom = 1.1
 	menu.section = Library.Section.SETTINGS
 	menu._activate(Library.TAB_BASE + Library.DISPLAY_TAB)
 	for layout in ["modern", "classic", "modern"]:
@@ -1330,7 +1361,7 @@ func integration() -> void:
 		await process_frame
 		await process_frame
 		check(menu.ui_prefs.layout == layout and player.ui_prefs.layout == layout, "settings switch " + layout)
-		check(is_equal_approx(menu.global_basis.x.length(), 0.90 if layout == "modern" else 1.0), "library scale on switch")
+		check(is_equal_approx(menu.global_basis.x.length(), 1.1 if layout == "modern" else 1.0), "library scale on switch")
 		for key in depth_poses:
 			var original: Transform3D = depth_poses[key]
 			var moved: Transform3D = main.interface_move.placements[key]
@@ -1373,8 +1404,17 @@ func integration() -> void:
 		menu.refresh()
 		check(menu.rows.any(func(row): return row.get("key") == "listening_auto_start" and row.value == "always") and menu.rows.any(func(row): return row.get("key") == "listening_translation_only" and row.value == false), layout + " settings reflect player choices")
 		menu._activate(Library.TAB_BASE + Library.DISPLAY_TAB)
+	click(menu, choice(menu, Prefs.PhotoEditKey, true))
+	check(menu.toolbar_editor.opened() and menu.toolbar_editor.photo and menu.toolbar_editor.draft == Prefs.DEFAULT_PHOTO_BAR, "Display opens the image bar's editor")
+	click(menu, Editor.SLOT + 5)
+	click(menu, Editor.ACTION + Prefs.PHOTO_ACTIONS.keys().find("photo.mirror"))
+	click(menu, Editor.APPLY)
+	var images := Prefs.new()
+	config.load(path)
+	images.restore(config)
+	check(images.photo_toolbar[5] == "photo.mirror" and images.toolbar == Prefs.DEFAULT_BAR, "the image bar is saved by itself")
 	click(menu, choice(menu, Prefs.EditKey, true))
-	check(menu.toolbar_editor.opened(), "Display opens toolbar editor")
+	check(menu.toolbar_editor.opened() and not menu.toolbar_editor.photo, "Display opens toolbar editor")
 	click(menu, Editor.SLOT)
 	var answers := []
 	menu.cast_requested.connect(func(operation): answers.append(operation))

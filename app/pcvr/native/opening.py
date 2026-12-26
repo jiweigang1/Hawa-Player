@@ -25,6 +25,12 @@ def apply(src, patch):
         ("    input_opened = open_input_res >= 0;", "    input_opened = open_input_res >= 0;\n    open_error = std::min(open_input_res, 0);" + TOLD.format("Not opened")),
         ("    int find_stream_info_result = avformat_find_stream_info(format_context, nullptr);",
          "    int find_stream_info_result = avformat_find_stream_info(format_context, nullptr);\n    open_error = std::min(find_stream_info_result, 0);" + TOLD.format("Not readable")),
+        ("        if (stereo_request == PcvrStereo::AUTO && web_playlist", """        if (live) {
+            remote->settle();
+            format_context->pb->error = 0;
+            format_context->pb->eof_reached = 0;
+        }
+        if (stereo_request == PcvrStereo::AUTO && web_playlist"""),
         ("    ERR_FAIL_COND_MSG(stream_index < 0,", "    open_error = std::min(stream_index, 0);" + TOLD.format("No picture") + "\n    ERR_FAIL_COND_MSG(stream_index < 0,"),
         ("        if (!open_side()) video_stream = audio_stream = nullptr;", """        if (!open_side()) {
             video_stream = audio_stream = nullptr;
@@ -163,6 +169,6 @@ Error VideoStreamFFmpegPlayback::load("""),
     ])
     patch(src, "register_types.cpp", [
         ("    ResourceLoader::get_singleton()->remove_resource_format_loader(ffmpeg_loader);",
-         "    pcvr_close_all();\n    ResourceLoader::get_singleton()->remove_resource_format_loader(ffmpeg_loader);"),
+         "    pcvr_close_all();\n    PcvrEars::leave();\n    ResourceLoader::get_singleton()->remove_resource_format_loader(ffmpeg_loader);"),
         ("void uninitialize_ffmpeg_module(", "void pcvr_close_all();\nvoid uninitialize_ffmpeg_module("),
     ])

@@ -11,12 +11,42 @@ func sample(frames: int, changes: Dictionary = {}) -> Dictionary:
 	result.merge(changes, true)
 	return result
 
+func _capability_reports() -> void:
+	var player := {"media": {"state": "playing", "session_id": 7, "frame_counter": 1},
+		"control": {"sequence": 1}, "server_playback": {"seek_serial": 3}, "requested_play": true,
+		"playback_speed": 1.0, "video_layer_shown": true, "alpha_requested": false, "depth_requested": false,
+		"geometry": 0, "stereo_sbs": false, "stereo_half": false, "viewing_eye": 0}
+	var state := Windows.playing_state(player, "dark")
+	player.media.frame_counter += 180
+	var later := Windows.playing_state(player, "dark")
+	expect(Windows.report_due([], state, 0), "First active session")
+	expect(not Windows.report_due(state, later, 2000), "New video frames alone do not rewrite the full capability report")
+	expect(Windows.report_due(state, later, Windows.STEADY_REPORT_MS), "Bounded steady-state refresh")
+	expect(Windows.report_due(state, Windows.playing_state(player, "room"), 2000), "Scene switch")
+	player.server_playback.seek_serial += 1
+	expect(Windows.report_due(state, Windows.playing_state(player, "dark"), 2000), "Seek")
+	player.server_playback.seek_serial -= 1
+	for key in ["video_layer_shown", "alpha_requested", "depth_requested", "requested_play", "stereo_sbs"]:
+		player[key] = not player[key]
+		expect(Windows.report_due(state, Windows.playing_state(player, "dark"), 2000), "Transition " + key)
+		player[key] = not player[key]
+	player.geometry = 2
+	expect(Windows.report_due(state, Windows.playing_state(player, "dark"), 2000), "Projection change")
+	player.geometry = 0
+	player.media.session_id += 1
+	expect(Windows.report_due(state, Windows.playing_state(player, "dark"), 2000), "Next video")
+	player.media.state = "paused"
+	expect(Windows.playing_state(player, "dark").is_empty() and Windows.report_due([], [], 0), "Non-playing changes are preserved")
+	expect(Windows.playing_state(null, "").is_empty(), "No video yet")
+
 func _initialize() -> void:
+	_capability_reports()
 	# Undisturbed playback closes every ten seconds with the rates and drop increments.
 	var windows := Windows.new()
 	expect(windows.tick(0, sample(0, {"vo_drops": 5})).is_empty(), "The first sample opens a window")
 	expect(windows.tick(9000, sample(540, {"vo_drops": 5})).is_empty(), "A window stays open before ten seconds")
-	var clean: Dictionary = windows.tick(10000, sample(600, {"vo_drops": 8, "decoder_drops": 1}))
+	var clean: Dictionary = windows.tick(10000, sample(600, {"vo_drops": 8, "decoder_drops": 1, "decoder": "hevc / mediacodec", "framedrop": "decoder"}))
+	expect(clean.get("decoder") == "hevc / mediacodec" and clean.get("framedrop") == "decoder", "The decoder in use and its rule for late pictures are named")
 	expect(clean.get("window_ms") == 10000 and clean.get("video_fps") == 60.0 and clean.get("xr_fps") == 120.0, "A clean window reports its rates")
 	expect(clean.get("vo_drops") == 3 and clean.get("decoder_drops") == 1, "Drops are increments within the window")
 	expect(clean.get("menu") == "" and clean.get("seeks") == 0 and clean.get("mixed") == false and clean.get("since_seek_ms") == -1, "A clean window is recognisable")

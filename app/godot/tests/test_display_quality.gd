@@ -52,7 +52,7 @@ func _run() -> void:
 	I18n.language = saved_language
 	for hint in Quality.SCALE_HINTS + [Quality.SCALE_SIZE_HINT, "Dynamic resolution", Quality.DYNAMIC_RESOLUTION_INFO,
 			"Fixed foveated rendering", Quality.SCENE_FOVEATION_INFO]:
-		for language in ["zh", "zh_Hant", "ja"]:
+		for language in I18n.translated_ids():
 			check(I18n.translations.get(language, {}).has(hint), "Render scale hint translated (%s): %s" % [language, hint])
 	check(Quality.eye_buffer_base(null) == Vector2i.ZERO, "No XR session: no per-eye size")
 	check(Quality.output_width(Quality.AUTO_OUTPUT, true) == 4096 and Quality.render_scale(Quality.AUTO, true) == 1.0, "Other headsets keep their auto output and scale")
@@ -327,6 +327,16 @@ func _run() -> void:
 	check(sphere_rows.call(yvr).size() == 1 and sphere_rows.call(yvr)[0].value == 0 and sphere_rows.call(yvr)[0].hint == "", "and starts off there")
 	yvr.yvr_vr_layer_refused = true
 	check(sphere_rows.call(yvr)[0].hint == "Not supported by this headset", "A refusal is said beside it")
+	var route_rows := func(shown: Dictionary) -> Array: return main.recent_menu._video_output_rows(shown).filter(func(row): return row.get("key", "") == "layer_route")
+	check(route_rows.call(main._library_settings()).is_empty(), "Without layers there is no other way to show pages and videos")
+	var layered: Dictionary = main._library_settings()
+	layered.layer_route_supported = true
+	check(route_rows.call(layered).size() == 1 and route_rows.call(layered)[0].value == 0 and route_rows.call(layered)[0].choices.size() == 2, "With them the choice is offered, on Standard")
+	main._on_setting_changed("layer_route", 1)
+	check(preload("res://scripts/layer_route.gd").eye_buffer and int(main.settings.get_value("video", "layer_route")) == 1, "Compatible applies at once and is kept")
+	check(route_rows.call(main._library_settings())[0].value == 1, "and can always be undone")
+	main._on_setting_changed("layer_route", 0)
+	check(not preload("res://scripts/layer_route.gd").eye_buffer and int(main.settings.get_value("video", "layer_route")) == 0, "Standard comes back at once")
 	check(offers_dynamic.call(), "Other headsets keep dynamic resolution")
 	QiyuController.vr700 = true
 	check(not offers_dynamic.call(), "VR700 without sharp display hides dynamic resolution")

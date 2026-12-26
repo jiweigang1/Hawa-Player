@@ -79,6 +79,14 @@ internal object MediaSession {
         }
     }
 
+    fun account(a: JSONObject): MediaServerAccount {
+        val base = a.getString("url")
+        val id = a.getString("id")
+        require(id.matches(Regex("[a-zA-Z0-9-]{1,128}")))
+        return MediaServerAccount(id, a.optString("name").ifBlank { java.net.URI(base).authority }, base, a.optString("token"),
+            a.getString("provider"), a.optString("uid"), a.optString("username").trim(), MediaServerAccount.clientName(a.optString("client")))
+    }
+
     private fun saved(a: JSONObject, account: MediaServerAccount): JSONObject {
         val parts = MediaServerAddressForm.split(account.base)
         a.remove("password")
@@ -144,26 +152,54 @@ internal object MediaSession {
                     mediaRequire(owner==id && client is KomgaClient,"Book unavailable")
                     if (action=="komga_open") {
                         val komga=client as KomgaClient
-                        val detail=komga.book(komga.rawBook(bookId))
+                        val raw=komga.rawBook(bookId)
+                        val detail=komga.book(raw)
                         mediaRequire(detail.optBoolean("ready") && detail.optString("uri")==q.getString("uri"),"Book unavailable")
-                        detail
+                        PlaybackPrivacy.mode=if(q.optBoolean("history")) "all" else "none"
+                        val progress=KomgaPlace.resume(account,http,raw)
+                        progress.remove("locator")
+                        progress.keys().forEach { detail.put(it,progress.get(it)) }
+                        detail.put("profile",raw.getJSONObject("media").getString("mediaProfile"))
+                            .put("komga_at",KomgaReading.restorePage(progress,q.optJSONObject("settings") ?: JSONObject(),detail.getInt("page_count")))
                     } else {
-                        val image=pageBytes(account,http,bookId,q.getInt("page"))
+                        val image=KomgaReading.pageBytes(account,http,bookId,q.getInt("page"))
                         JSONObject().put("page_data",Base64.getEncoder().encodeToString(image))
                     }
                 }
                 // PCVR_SHARED_MEDIA_ACTIONS
-                "cover", "cover_animation" -> {
+                "cover_animation" -> {
+                    // Only what moves is brought over whole. A still is known from its first bytes.
+                    val c=http.open(client.image(item,q.optString("image_type","Primary"),q.optInt("image_index",q.optInt("index")),
+                        q.optString("image_tag",q.optString("tag")),q.optInt("max_width",512).coerceIn(64,2048),original=true),
+                        accept="image/webp,image/png,image/jpeg,*/*;q=0.5")
+                    val copy=java.io.File.createTempFile("thru3d-art-",".tmp")
+                    try {
+                        val found=c.inputStream.use { MediaArtworkFile.copyAnimation(it,c.contentLengthLong,copy) }
+                        JSONObject().put("scene_id",item).apply { if(found) put("image",Base64.getEncoder().encodeToString(copy.readBytes())) }
+                    } finally { copy.delete(); http.release(c) }
+                }
+                "cover" -> {
                     val type=q.optString("image_type","Primary")
                     val width=q.optInt("max_width",q.optInt("width",512)).coerceIn(64,2048)
                     val bytes=client.readImage(item,type,q.optInt("image_index",q.optInt("index")),
                         q.optString("image_tag",q.optString("tag")),width) { http.picture(it,8388608) }
                     JSONObject().put("image",Base64.getEncoder().encodeToString(bytes))
                 }
+                "photo" -> {
+                    // The original: the artwork addresses resize it and lose stereo and EXIF.
+                    val (owner,photo)=MediaLibraryUri.photoIdentity(q.getString("uri"))
+                    require(owner==id)
+                    val link=client.photo(photo)
+                    require(account.accepts(link.url) && !link.remote)
+                    JSONObject().put("url",link.url.toASCIIString()).put("headers",playbackHeaders(account)).put("name",link.basename)
+                }
                 "stream" -> {
                     val (owner, scene, source) = MediaLibraryUri.identity(q.getString("uri"))
                     require(owner == id)
-                    val link = client.stream(scene, source)
+                    // Another original of the same folder, by its file name.
+                    val beside = q.optString("beside")
+                    val link = (if (beside.isEmpty()) client.stream(scene, source) else client.beside(scene, beside))
+                        ?: return@use JSONObject()
                     // A remote path may not inherit a server's credential headers.
                     val media = if (link.remote) requireNotNull(link.server) else link
                     require(account.accepts(media.url) && !media.remote)
@@ -177,10 +213,17 @@ internal object MediaSession {
                             (link.url.host.contains('.') && link.url.host.any { it.isLetter() } &&
                                 !link.url.host.endsWith(".localhost",true) && !link.url.host.endsWith(".local",true))))
                         link.url.toASCIIString().takeIf { it.length <= 8192 } else null
-                    JSONObject().put("url", media.url.toASCIIString()).put("headers", playbackHeaders(account))
+                    JSONObject().put("url", media.url.toASCIIString()).put("headers", playbackHeaders(account)).put("name", link.basename)
                         .apply { if (direct != null) put("direct",direct) }
+                        .apply { if (beside.isEmpty()) put("captions", captions(client, scene, link, account)).put("sounds", sounds(client, scene, link, account)) }
                         .apply { if(c!=null && provider in setOf("emby","jellyfin")) put("report", JSONObject().put("source",c.mediaSourceId)
                             .put("session",c.playSessionId).put("item",c.itemId)) }
+                }
+                "komga_turn" -> {
+                    mediaRequire(client is KomgaClient,"Book unavailable")
+                    KomgaPlace(q.getString("uri"),q.getString("profile")).send(account,http,q.getString("at"),q.optBoolean("end"),
+                        java.time.Instant.ofEpochMilli(q.getLong("modified"))) { true }
+                    JSONObject()
                 }
                 "report" -> {
                     val suffix = q.getString("suffix")
@@ -191,5 +234,18 @@ internal object MediaSession {
                 else -> error("Unknown media action")
             }
         }
+    }
+
+    /** Sound files a server keeps beside the film, by file name. */
+    private fun sounds(client: MediaLibraryClient, scene: String, link: MediaStreamLink, account: MediaServerAccount) = JSONArray().apply {
+        for (sound in runCatching { client.audio(scene, link) }.getOrDefault(emptyList()).take(4))
+            if (account.accepts(sound.url)) put(JSONObject().put("url", sound.url.toASCIIString()).put("title", sound.title))
+    }
+
+    /** The subtitle files a server keeps beside the film; those inside it are the reader's own. */
+    private fun captions(client: MediaLibraryClient, scene: String, link: MediaStreamLink, account: MediaServerAccount) = JSONArray().apply {
+        for (caption in runCatching { client.subtitles(scene, link) }.getOrDefault(emptyList()).take(8))
+            if (account.accepts(caption.url)) put(JSONObject().put("url", caption.url.toASCIIString()).put("title", caption.title)
+                .put("language", caption.language).put("extension", caption.extension))
     }
 }

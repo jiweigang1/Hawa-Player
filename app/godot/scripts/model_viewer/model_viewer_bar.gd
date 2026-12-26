@@ -32,6 +32,10 @@ const KEEP := 50
 const EXPORT_SPLAT := 52
 const GAUSSIAN_PLACE := 53
 const GAUSSIAN_ENTER := 54
+const DETAIL_HEIGHT := 0.092
+const LOW_FPS := 40
+const LOW_FPS_MS := 700 # Two short application frame-rate windows.
+const POST_DRAG_MS := 2000
 const SceneLibrary := preload("res://scripts/scene_import/scene_import_library.gd")
 const EXIT := 51
 const SHELF_BACK := 60
@@ -75,14 +79,125 @@ var editor := TextInput.new(self)
 var pose_draft := ""
 var _time: Label3D
 var _last_position := -1.0
+var _splat_readout: Label3D
+var _fps_readout: Label3D
+var _detail_heading: Label3D
+var _warned_id: Variant = null
+var _warn_until := 0
+var _showing_warning := false
+var _low_fps_warning := false
+var _watch_fps_until := 0
+var _slow_since := -1
+var _limit_label: Label3D
+var _limit_target := -1
+var _prior_limit := -1
 
 func _ready() -> void:
 	super()
-	_choices.changed.connect(func(key: String, value: Variant) -> void: command.emit(key, value))
+	_choices.changed.connect(_choose)
 	_choices.previewed.connect(_preview_control)
 	visible = false
 
+func _choose(key: String, value: Variant) -> void:
+	if key != "gaussian_quality":
+		command.emit(key, value)
+		return
+	if not _valid_slider(value): return
+	# Reset is a regular ChoiceFields action and has no drag preview.
+	var is_reset := _prior_limit < 0
+	var proposed := _point_value(float(value.value))
+	_prior_limit = -1
+	var use_default := is_reset or proposed == int(_state.default_limit)
+	if use_default or proposed <= int(_state.point_limit):
+		_stop_load_watch()
+	else:
+		_watch_fps_until = Time.get_ticks_msec() + POST_DRAG_MS
+	_set_limit(0 if use_default else proposed, false)
+
+func _valid_slider(value: Variant) -> bool:
+	return view == "bar" and _has_levels() and value is Dictionary and value.get("source_uri") == _state.id
+
+func _set_limit(points: int, preview: bool) -> void:
+	command.emit("gaussian_preview" if preview else "gaussian_quality", {"source_uri": _state.id, "value": points})
+
+func _point_value(raw: float) -> int:
+	# Snap in points. The endpoint is the actual resident count even
+	# when it is not an integral multiple of the step.
+	if raw >= float(_state.available) - 0.5: return int(_state.available)
+	if _state.available - _state.minimum < 1000: return clampi(roundi(raw), _state.minimum, _state.available)
+	return clampi(roundi(snappedf(raw, 1000.0)), int(_state.minimum), int(_state.available))
+
+func _stop_load_watch() -> void:
+	_watch_fps_until = 0
+	_slow_since = -1
+	_warn_until = 0
+
+func _warn_once(now: int, low_fps := false) -> void:
+	if _warned_id == _state.id: return
+	_low_fps_warning = low_fps
+	_warned_id = _state.id
+	_warn_until = now + 3500
+
+# The initial view may already be below 40 FPS. Only monitor an upward
+# edit and the short delay needed for the new selection and frame rate.
+func _observe_detail_fps(fps: int, now: int) -> void:
+	if _watch_fps_until == 0 or _warned_id == _state.id: return
+	if _prior_limit < 0 and now > _watch_fps_until:
+		_watch_fps_until = 0
+		_slow_since = -1
+	elif fps <= 0 or fps > LOW_FPS:
+		_slow_since = -1
+	elif _slow_since < 0:
+		_slow_since = now
+	elif now - _slow_since >= LOW_FPS_MS:
+		_warn_once(now, true)
+
+func _warning(now: int) -> bool:
+	return _warned_id == _state.get("id", "") and now < _warn_until
+
+func _show_load_hint() -> void:
+	var visible_now := _warning(Time.get_ticks_msec())
+	if not is_instance_valid(_detail_heading) or _showing_warning == visible_now: return
+	_showing_warning = visible_now
+	var caption := str(_state.get("title", ""))
+	if visible_now:
+		caption = I18n.t("Low FPS. Try fewer points") if _low_fps_warning else I18n.t("High point count may reduce FPS")
+	_detail_heading.text = caption
+	set_label_size(_detail_heading, TEXT_TITLE)
+	_fit_label(_detail_heading, 0.365)
+	_detail_heading.modulate = UiTheme.color("warning" if visible_now else "label")
+	composition_nodes_changed.emit([_detail_heading])
+
+func _has_levels() -> bool:
+	return int(_state.get("gaussian_limit", -1)) >= 0 and int(_state.get("available", 0)) >= int(_state.get("minimum", 1)) and str(_state.get("status", "")).is_empty()
+
 func _preview_control(key: String, value: Variant) -> void:
+	if key == "gaussian_quality":
+		if not _valid_slider(value): return
+		var proposed := _point_value(float(value.value))
+		if _choices.capture.is_empty():
+			# A release-only slider publishes the old value on lost tracking.
+			if _prior_limit >= 0:
+				_set_limit(_prior_limit, true)
+			_prior_limit = -1
+			proposed = int(_state.point_limit)
+			_stop_load_watch()
+		else:
+			if _prior_limit < 0:
+				_prior_limit = int(_state.gaussian_limit)
+			_set_limit(proposed, true)
+			if proposed > int(_state.point_limit):
+				var now := Time.get_ticks_msec()
+				_watch_fps_until = now + POST_DRAG_MS
+				if proposed >= lerpf(float(_state.minimum), float(_state.available), .8):
+					_warn_once(now)
+			else:
+				_stop_load_watch()
+		_show_load_hint()
+		_limit_label.text = _count_label(proposed)
+		var slider: Dictionary = _choices.sliders[_limit_target]
+		composition_nodes_changed.emit([slider.node, slider.reset.node])
+		return
 	if key == "animation_speed" or key.begins_with("joint_rotate_"):
 		command.emit(key, value)
 		var slider: Dictionary = _choices.sliders.get(_choices.capture.get("target", -1), {})
@@ -107,8 +222,15 @@ func _draw() -> void:
 	_speed_target = -1
 	_joint_sliders.clear()
 	_time = null
+	_splat_readout = null
+	_fps_readout = null
+	_limit_label = null
+	_limit_target = -1
+	_detail_heading = null
+	_showing_warning = false
 	_clear_layout()
 	var extra := TRANSPORT_HEIGHT if view == "bar" and not _state.get("animation", {}).is_empty() else 0.0
+	if view == "bar" and _has_levels(): extra = DETAIL_HEIGHT
 	var bottom := -(SHELF_HEIGHT if view == "shelf" else BAR_HEIGHT) * 0.5 - extra
 	if view == "joints": bottom = -0.42 if int(_state.joints.selected) >= 0 or not _choices.opened.is_empty() else -0.16
 	if view == "pose_name": bottom = -0.18
@@ -168,6 +290,79 @@ func _segments(base: int, options: Array, chosen: String, left: float, y: float,
 		_tips[base + index] = I18n.t("Maximum" if maximum else str(option[2]))
 	return left + width * options.size()
 
+func _measurements(size: Array, scale: float, common_unit: bool = false) -> String:
+	var facts: Array = []
+	if size.size() == 3:
+		var lengths := PackedStringArray([_length(float(size[0]) * scale), _length(float(size[1]) * scale), _length(float(size[2]) * scale)])
+		var unit := lengths[2].get_slice(" ", 1)
+		if common_unit and lengths[0].ends_with(" " + unit) and lengths[1].ends_with(" " + unit):
+			for i in 2: lengths[i] = lengths[i].get_slice(" ", 0)
+		facts.append(" × ".join(lengths))
+	if not is_equal_approx(scale, 1.0): facts.append(_ratio(scale))
+	return " · ".join(facts)
+
+static func _splat_count(points: int) -> String:
+	return "%.0fK" % (float(points) / 1000.0) if points >= 1000 else str(points)
+
+## Keep the two counts clear of the favourite / save button, even in a narrow translation.
+func _count_label(points: int) -> String:
+	if points < 10000 or not _has_levels(): return _splat_count(points)
+	if _state.available > _state.minimum and _state.available - _state.minimum < 1000: return str(points)
+	# Use the existing 10K display unit in locales that count in ten-thousands.
+	var pattern := I18n.t("%d0K")
+	if pattern.contains("%d0"): return _splat_count(points)
+	var tens := roundi(points / 1000.0)
+	return pattern.replace("%d", str(roundi(tens * .1)) if tens % 10 == 0 else String.num(tens * .1, 1))
+
+func _splat_line(size: Array, scale: float, drawn: int, total: int) -> String:
+	var line := _measurements(size, scale, true)
+	var count := _count_label(total)
+	if drawn > 0 or _has_levels(): count = _count_label(drawn) + " / " + count
+	var suffix := ("" if line.is_empty() else " · ") + I18n.t("%s splats") % count
+	if text_width(line + suffix, TEXT_AUX) > 0.5:
+		line = line.replace(" × ", "×")
+		suffix = suffix.replace(" / ", "/")
+	return _fit_title(line, suffix, 0.5, TEXT_AUX)
+
+## Resizing and camera culling change the readout, not the pointer targets.
+func update_gaussian_measurements(scale_now: float, drawn: int, fps: int = 0, limit: int = 0) -> void:
+	if is_instance_valid(_fps_readout): _observe_detail_fps(fps, Time.get_ticks_msec())
+	_show_load_hint()
+	if is_instance_valid(_limit_label) and limit > 0 and _choices.capture.is_empty() and int(_state.point_limit) != limit:
+		_state.point_limit = limit
+		var slider: Dictionary = _choices.sliders[_limit_target]
+		_choices._refresh_slider(_limit_target, limit)
+		_limit_label.text = _count_label(limit)
+		composition_nodes_changed.emit([slider.node, slider.reset.node])
+	if is_instance_valid(_fps_readout) and fps != int(_state.get("fps", 0)):
+		_state.fps = fps
+		_fps_readout.text = _rate(fps)
+		composition_nodes_changed.emit([_fps_readout])
+	if not is_instance_valid(_splat_readout) or (is_equal_approx(float(_state.scale), scale_now) and int(_state.drawn) == drawn): return
+	_state.scale = scale_now
+	_state.drawn = drawn
+	var text := _splat_line(_state.size, scale_now, drawn, int(_state.splats))
+	if text == _splat_readout.text: return
+	_splat_readout.text = text
+	composition_nodes_changed.emit([_splat_readout])
+
+static func _rate(fps: int) -> String:
+	return "%d FPS" % fps if fps > 0 else "— FPS"
+
+func _draw_detail(left: float, y: float) -> void:
+	var fixed: bool = _state.minimum == _state.available
+	_left(I18n.t("Splat detail"), Vector2(left, y), TEXT_BODY, 0.145, MUTED if fixed else UiTheme.color("label"))
+	var start := _buttons.size()
+	_choices.field(null, {"key": "gaussian_quality", "slider": true, "span": Vector3(_state.minimum, _state.available, 1),
+		"value": _state.point_limit, "unit": "", "value_width": 0.15, "reset_value": _state.default_limit,
+		"source_uri": _state.id, "release_only": true}, Vector2(0.074, y), 0.522, 0.068)
+	_limit_target = _buttons[start].target
+	if fixed: _tips[_limit_target] = I18n.t("Maximum")
+	var slider: Dictionary = _choices.sliders[_limit_target]
+	var shown := _point_value(slider.value) if not _choices.capture.is_empty() else int(_state.point_limit)
+	_limit_label = slider.label
+	_limit_label.text = _count_label(shown)
+
 func _draw_bar(extra: float) -> void:
 	_set_backdrop(Vector2(WIDTH, BAR_HEIGHT + extra), Vector2(0, -extra / 2))
 	var top := BAR_HEIGHT * 0.5
@@ -175,30 +370,31 @@ func _draw_bar(extra: float) -> void:
 	var label: Color = UiTheme.color("label")
 	var has_joints: bool = _state.get("joints", {}).get("available", false)
 	# Name, then the dimensions on display, the ratio to the asset and how heavy it is.
-	_left(str(_state.get("title", "")), Vector2(left, top - 0.045), TEXT_TITLE, 0.42 if has_joints else 0.46, label)
+	_detail_heading = _left(str(_state.get("title", "")), Vector2(left, top - 0.045), TEXT_TITLE, 0.365 if _has_levels() else 0.42 if has_joints else 0.46, label)
+	if _has_levels():
+		_show_load_hint()
+		_fps_readout = _right(_rate(int(_state.get("fps", 0))), Vector2(left + 0.49, top - 0.045), TEXT_BODY, label)
 	var size: Array = _state.get("size", [])
-	var facts: Array = []
 	var scale := float(_state.get("scale", 1.0))
-	if size.size() == 3: facts.append("%s × %s × %s" % [_length(float(size[0]) * scale), _length(float(size[1]) * scale), _length(float(size[2]) * scale)])
-	if not is_equal_approx(scale, 1.0): facts.append(_ratio(scale))
-	var line := " · ".join(PackedStringArray(facts))
+	var total := int(_state.get("splats", 0))
 	# While it is copied in or read, or when it could not be, that is what the line says.
 	var status := str(_state.get("status", ""))
+	var line := ""
 	if not status.is_empty():
 		line = I18n.t(status)
 		if float(_state.get("progress", -1.0)) > 0.0: line += " %d%%" % roundi(float(_state.progress) * 100.0)
-	_left(line, Vector2(left, top - 0.092), TEXT_AUX, 0.5, MUTED)
+	elif total > 0:
+		line = _splat_line(size, scale, int(_state.get("drawn", 0)), total)
+	else:
+		line = _measurements(size, scale)
+	var readout := _left(line, Vector2(left, top - 0.092), TEXT_AUX, 0.5, MUTED)
+	if total > 0 and status.is_empty(): _splat_readout = readout
 	if status.is_empty() and int(_state.get("triangles", 0)) > 0:
 		# Over what this headset draws smoothly, the count says so by its colour.
 		var heavy: bool = _state.get("heavy", false)
 		var count := (" · " if not line.is_empty() else "") + I18n.t("%s triangles") % _count(int(_state.triangles))
 		_left(count, Vector2(left + text_width(line, TEXT_AUX), top - 0.092), TEXT_AUX, 0.2, UiTheme.color("warning") if heavy else MUTED)
 	var gaussian := bool(_state.get("gaussian", false))
-	if status.is_empty() and int(_state.get("splats", 0)) > 0:
-		var count := "%.0fK" % (float(_state.splats) / 1000.0) if int(_state.splats) >= 1000 else str(_state.splats)
-		if int(_state.get("drawn", 0)) > 0:
-			count = "%.0fK / %s" % [float(_state.drawn) / 1000.0, count]
-		_left(" · " + I18n.t("%s splats") % count, Vector2(left + text_width(line, TEXT_AUX), top - 0.092), TEXT_AUX, 0.3, MUTED)
 	var kept: bool = _state.get("kept", false)
 	if has_joints:
 		_round(JOINT_EDIT, "joints", Vector2(WIDTH * 0.5 - 0.035 - PITCH * 2 - ROUND * 0.5, top - 0.065), ROUND,
@@ -241,7 +437,8 @@ func _draw_bar(extra: float) -> void:
 	_round(BOX, "dimensions", Vector2(tools + PITCH, y), ROUND, true, _state.get("box", true), I18n.t("Dimensions"))
 	var locked: bool = _state.get("locked", false)
 	_round(LOCK, "lock" if locked else "unlock", Vector2(-x, y), ROUND, true, locked, I18n.t("Unlock the model" if locked else "Lock the model"))
-	if extra > 0.0: _draw_transport(_state.animation, left, y - 0.078)
+	if _has_levels(): _draw_detail(left, y - DETAIL_HEIGHT)
+	elif extra > 0.0: _draw_transport(_state.animation, left, y - 0.078)
 
 func _draw_joints(bottom: float) -> void:
 	var top := BAR_HEIGHT * 0.5
@@ -371,6 +568,9 @@ func stick_scroll(y: float, delta: float) -> void:
 
 func reset_animation_input() -> void:
 	_choices.reset()
+	_prior_limit = -1
+	_warned_id = ""
+	_stop_load_watch()
 
 func dismiss() -> void:
 	cancel_pose_name()

@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -47,7 +49,11 @@ func TestMain(m *testing.M) {
 	}
 	serve(os.Stdin, os.Stdout, func(ctx context.Context, q obj) obj {
 		if str(q, "op") == "login" && str(q, "provider") == "baidu" {
-			return create(ctx, "baidu", "WebDav", obj{"address": dav.URL, "root_folder_path": "/", "vendor": "other", "password": "fixture-token"})
+			address, user := dav.URL, ""
+			if outside := os.Getenv("PCVR_FIXTURE_DAV"); outside != "" { // tools/pcvr/disc_server.py
+				address, user = outside, "viewer"
+			}
+			return create(ctx, "baidu", "WebDav", obj{"address": address, "root_folder_path": "/", "vendor": "other", "username": user, "password": "fixture-token"})
 		}
 		return handle(ctx, q)
 	})
@@ -256,6 +262,43 @@ func TestCloudcore(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 206 || string(data) != "4567" {
 		t.Fatal("range", resp.StatusCode, len(data))
+	}
+	// A subtitle beside a film: in its folder, never over another file.
+	text := base64.StdEncoding.EncodeToString([]byte("1\n"))
+	os.Mkdir(filepath.Join(media, "电影"), 0700)
+	os.WriteFile(filepath.Join(media, "电影", "A film.mp4"), []byte("0123"), 0600)
+	save := func(film, name string, size int64) string {
+		return str(transfer(ctx, "webdav", "WebDav", mount, obj{"action": "beside", "remote": film, "name": name, "size": size, "text": text}), "result")
+	}
+	for _, c := range []struct {
+		film, name string
+		size       int64
+		want       string
+	}{{"/电影/A film.mp4", "A film.en.srt", 4, "copied"}, {"/电影/A film.mp4", "A film.en.srt", 4, "exists"}, {"/电影/A film.mp4", "A film.ja.srt", 5, "moved"},
+		{"/电影/gone.mp4", "gone.en.srt", 0, "moved"}, {"/none/A film.mp4", "A film.en.srt", 0, "moved"}, {"/" + name, "片段 + 1.zh.srt", 0, "copied"}, {"/", "x.srt", 0, ""}} {
+		if got := save(c.film, c.name, c.size); got != c.want {
+			t.Error("beside", c.film, c.name, got)
+		}
+	}
+	for _, f := range []string{"电影/A film.en.srt", "片段 + 1.zh.srt"} {
+		if b, _ := os.ReadFile(filepath.Join(media, filepath.FromSlash(f))); string(b) != "1\n" {
+			t.Error("beside contents", f)
+		}
+	}
+	found, _ := companions(ctx, "webdav", mount, "/电影/A film.mp4", nil)["items"].([]obj)
+	names := []string{}
+	for _, row := range found {
+		names = append(names, str(row, "name"))
+	}
+	sort.Strings(names)
+	if strings.Join(names, "|") != "A film.en.srt|A film.mp4" || number(found[0], "size") < 1 {
+		t.Error("the folder of a film", names)
+	}
+	if companions(ctx, "webdav", mount, "/none/A film.mp4", nil) != nil || companions(ctx, "webdav", mount, "/", nil) != nil {
+		t.Error("no such folder")
+	}
+	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "thru3d-sub-*")); len(left) != 0 {
+		t.Error("left behind", left)
 	}
 	if forget(mount, "WebDav", id+1) {
 		t.Fatal("wrong id reported successful")

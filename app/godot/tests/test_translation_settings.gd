@@ -27,6 +27,7 @@ class Platform extends "res://tests/account_platform_fixture.gd":
 	func phone_form_stop() -> void: stops += 1
 	func subtitle_tasks_request(_json: String) -> bool: return true
 	func media_local_browse(_path: String) -> int: return 0
+	func media_cloud_browse(_path: String, _force: bool) -> int: return 0
 
 func check(value: bool, label: String) -> void:
 	checks += 1
@@ -141,6 +142,18 @@ func _run() -> void:
 	menu._activate(Menu.CLOSE)
 	check(picked.is_empty() and not menu.film_picker_mode and menu.section == Menu.Section.TOOLBOX and page.opened and page.page == "home", "cancel comes back with nothing")
 	check(menu.status.is_empty(), "and the picker's listing status does not follow it back")
+	# A drive lists a moved folder by its ID all the same: after such a miss the picker starts at the drive.
+	var place := [menu.section, menu._cloud_stack.duplicate(true)]
+	menu.section = Menu.Section.CLOUD
+	menu._cloud_stack.assign([{"id": "/account", "title": "115", "provider": "115_open"}, {"id": "/account/Downloads", "title": "Downloads", "cloud_id": "7"}, {"id": "/account/Downloads/Show", "title": "Show", "cloud_id": "8"}])
+	menu._remember_picker_location(Menu.FILM_PICKER_SCOPE)
+	menu.section = place[0]; menu._cloud_stack.assign(place[1])
+	for miss in [["", 3], ["source_unavailable", 3], ["source_missing", 1]]:
+		tasks_state.subtitle_tasks = {"jobs": [], "add_error": miss[0]}
+		menu._activate(home.ADD)
+		check(menu.film_picker_mode and menu.section == Menu.Section.CLOUD and menu._cloud_stack.size() == miss[1], "the picker returns to its last folder unless the film was gone from it (%s)" % miss[0])
+		menu._activate(Menu.CLOSE)
+	tasks_state.subtitle_tasks = {"jobs": []}
 	menu._activate(home.ADD); menu.dismiss()
 	check(not menu.film_picker_mode and menu.section == Menu.Section.TOOLBOX, "a closing menu ends the picker")
 	if not menu.visible: menu.toggle()
@@ -183,7 +196,7 @@ func _run() -> void:
 	check(home.detail(kept) == "The video is no longer where it was" and home._tone(kept) == UiTheme.color("danger") and menu.text_width(home.detail(kept), menu.TEXT_AUX) <= home.BAR_WIDTH, "a failed save is said whole, in the card's width")
 	check(menu._tips[home.CARD + 4 + 1] == ask + "\n" + home.detail(kept), "and again under the button that was pressed")
 	for code: String in home.TaskRows.SAVE_ERRORS:
-		for language in ["zh", "zh_Hant", "ja", "en"]:
+		for language in I18n.ids():
 			I18n.use(language)
 			kept.save_error = code
 			check(menu.text_width(home.detail(kept), menu.TEXT_AUX) <= home.BAR_WIDTH, "%s fits the card in %s" % [code, language])
@@ -196,7 +209,7 @@ func _run() -> void:
 	for row: Dictionary in home.Live.BASE_LANGS + home.Live.PACK_LANGS + home.Live.EXTRA_LANGS:
 		for target: Dictionary in home.target_choices():
 			states.append({"state": "complete", "language": row.value, "target": target.value, "saved": "a.srt"})
-	for language in ["zh", "zh_Hant", "ja", "en"]:
+	for language in I18n.ids():
 		I18n.use(language)
 		var cut := states.filter(func(job): return menu.text_width(home.detail(job), home.line_size(home.detail(job))) > home.BAR_WIDTH)
 		check(cut.is_empty(), "no state line is cut off in %s: %s" % [language, cut.map(func(job): return home.detail(job))])

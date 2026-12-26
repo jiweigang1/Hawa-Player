@@ -57,8 +57,7 @@ func mask_passwords() -> void:
 		if visible: refresh()
 
 func _picker_sections() -> Array:
-	if subtitle_picker_mode and platform and platform.has_method("fetch_caption"): return super._picker_sections()
-	return [Section.LOCAL]
+	return super._picker_sections() if platform and platform.has_method("fetch_caption") else [Section.LOCAL]
 
 func _experience_browse_mode() -> bool:
 	return super._experience_browse_mode() and not film_picker_mode
@@ -86,6 +85,18 @@ func _rebuild_rows() -> void:
 		rows.assign(range(rows.size()).filter(captioned).map(func(i): return rows[i]))
 		focus_index = clampi(focus_index,0,maxi(0,rows.size()-1))
 
+# The colour the streaming app shows the room through, beside the choice between room and scene.
+func _video_alpha_rows(settings: Dictionary) -> Array[Dictionary]:
+	var entries := super._video_alpha_rows(settings)
+	const KeyRoom := preload("res://pcvr/key_room.gd")
+	if not settings.has(KeyRoom.SETTING): return entries
+	var row := _choice_row("Room passthrough color",KeyRoom.SETTING,settings[KeyRoom.SETTING],
+		KeyRoom.COLORS.keys().map(func(id): return {"value":id,"label":KeyRoom.LABELS[id]}))
+	row.info = KeyRoom.HELP
+	var after := entries.find_custom(func(entry): return entry.get("key")=="alpha_keep_background")
+	entries.insert(after+1,row)
+	return entries
+
 # A saved report is already on this computer, so there is nothing to share on
 # Wi-Fi, and there is no Android crash report to copy to Download.
 func _diagnostic_rows(state: Dictionary) -> Array:
@@ -96,3 +107,28 @@ func _diagnostic_rows(state: Dictionary) -> Array:
 		if request==["diagnostic_log","save"]: row.erase("tip")
 		accepted.append(row)
 	return accepted
+
+# The notices lie beside the program (tools/pcvr/licenses.py): a file, a whole archive or one name in it.
+func _desktop_license_text(id: String) -> String:
+	var listed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://i18n/licenses.json"))
+	var folder := OS.get_environment("PCVR_NOTICES") if OS.is_debug_build() and OS.has_environment("PCVR_NOTICES") else OS.get_executable_path().get_base_dir()
+	var texts := PackedStringArray()
+	for entry in listed if listed is Array else []:
+		if entry.id==id:
+			for name: String in entry.get("files",[]): texts.append_array(_notices(folder,name))
+	return "\n\n".join(texts)
+
+func _notices(folder: String,name: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	var archive := name.get_slice(".zip",0)+".zip"
+	if not name.begins_with(archive):
+		var text := FileAccess.get_file_as_string(folder.path_join(name))
+		return [text.strip_edges()] if not text.is_empty() else result
+	var zip := ZIPReader.new()
+	if zip.open(folder.path_join(archive))!=OK: return result
+	var wanted := name.trim_prefix(archive).trim_prefix("/")
+	for member in zip.get_files():
+		if member.ends_with("/") or member.get_extension() in ["json","patch"] or not wanted.is_empty() and not member.match(wanted): continue
+		result.append((member.get_file()+"\n\n" if wanted.is_empty() else "")+zip.read_file(member).get_string_from_utf8().strip_edges())
+	zip.close()
+	return result
