@@ -707,8 +707,6 @@ func _ready() -> void:
 	vr_passthrough_menu.name = "VrPassthroughExit"
 	add_child(vr_passthrough_menu)
 	vr_passthrough_menu.exit_requested.connect(_leave_vr_passthrough)
-	vr_passthrough_menu.level_preview.connect(_preview_passthrough_level)
-	vr_passthrough_menu.level_committed.connect(_commit_passthrough_level)
 	toolbox = preload("res://scripts/toolbox/tool_session.gd").new()
 	toolbox.name = "Toolbox"
 	add_child(toolbox)
@@ -827,8 +825,6 @@ func _ready() -> void:
 	recent_menu.chosen.connect(_on_library_chosen)
 	recent_menu.browser_opened.connect(_on_web_browser_opened)
 	recent_menu.web_browser.effects_changed.connect(_update_background)
-	recent_menu.web_browser.mr_level_previewed.connect(_preview_passthrough_level)
-	recent_menu.web_browser.mr_level_committed.connect(_commit_passthrough_level)
 	recent_menu.web_browser.cinema_provider = _cinema_browser_screen
 	recent_menu.web_browser.cinema_video_provider = _browser_keeps_cinema_video
 	recent_menu.cast_requested.connect(cast_session.command)
@@ -918,7 +914,6 @@ func _ready() -> void:
 	player_menu.bookmark_loop_requested.connect(_on_bookmark_loop_request)
 	player_menu.bookmark_mode_requested.connect(_on_bookmark_mode_requested)
 	player_menu.setting_requested.connect(_on_player_setting)
-	player_menu.passthrough_level_preview.connect(_preview_passthrough_level)
 	player_menu.volume_requested.connect(_on_menu_volume)
 	player_menu.file_audio_requested.connect(_on_file_audio)
 	player_menu.whisper_haptic.connect(_on_whisper_haptic)
@@ -1032,7 +1027,6 @@ func _ready() -> void:
 		menu_composition.register_companion(window)
 		if _menus_over_scene: window.set_scene_overlay(true)
 		_connect_session_controls(window.effect_controls)
-		window.set_mr_state(_mr_passthrough_active(), display.passthrough_level if display else _passthrough_level())
 	menu_composition.register_companion(disc_menu_bar)
 	photo_magazine_controls = PhotoMagazineControls.new(); add_child(photo_magazine_controls)
 	photo_magazine_controls.setup(self)
@@ -7147,7 +7141,6 @@ func _browser_keeps_cinema_video() -> bool:
 	return _cinema_scene_active() and not photo_active and video != null and not video.local_uri.is_empty() and video.geometry == Geometry.Geometry.FLAT
 
 func _on_web_browser_opened() -> void:
-	recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), display.passthrough_level if display else _passthrough_level())
 	# A speed test must not share the line with the film the cinema would keep playing.
 	if recent_menu is LibraryMenu and recent_menu.browser_pauses_video: video.pause_for_speed_test()
 	elif not _browser_keeps_cinema_video(): video.pause_playback()
@@ -10813,7 +10806,6 @@ func _update_background() -> void:
 	var passthrough: bool = (wants_passthrough or window_on) and display.supports_passthrough()
 	if display.applied_passthrough != passthrough or display.requested_passthrough != passthrough:
 		display.set_passthrough(passthrough)
-	if recent_menu: recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), _passthrough_level())
 	portrait_screen.finish(self)
 	# A VR cutout lies on the 50 m sphere, behind every wall of a room; only the flat
 	# portrait has a real place among the scene's surfaces.
@@ -10856,6 +10848,8 @@ func _connect_session_controls(menu: Node3D) -> void:
 			state["cinema_seats"] = false
 		return state
 	menu.session_control_requested.connect(_on_session_control)
+	menu.dimming_preview.connect(_preview_passthrough_level)
+	menu.dimming_commit.connect(_commit_passthrough_level)
 	menu.cinema_tilt_requested.connect(_set_cinema_view_tilt)
 	menu.app_action_requested.connect(_on_app_action.bind(menu))
 	menu.app_action_feedback.connect(_on_whisper_haptic)
@@ -11439,7 +11433,6 @@ func _enter_vr_passthrough() -> void:
 		if menu: menu.dismiss()
 	if mono_menu_capture: mono_menu_capture.stop()
 	vr_passthrough_menu.refresh()
-	print("MRDIM: vr menu show")
 	vr_passthrough_menu.visible = true
 	_sync_vr_passthrough_menu()
 
@@ -11447,7 +11440,6 @@ func _sync_vr_passthrough_menu() -> void:
 	var head: Variant = _head_pose()
 	if head != null: vr_passthrough_menu.follow_head(head)
 	vr_passthrough_menu.visible = true
-	vr_passthrough_menu.level = _passthrough_level()
 	for hand in ControllerBindings.HANDS: _update_menu_pointer(hand)
 
 func _leave_vr_passthrough() -> void:
@@ -12104,20 +12096,13 @@ func _passthrough_level() -> float:
 		if is_finite(value): return clampf(value, 0.0, 1.0)
 	return 1.0
 
-var _mr_dbg_a := false
-var _mr_dbg_b := false
 func _mr_passthrough_active() -> bool:
 	if display == null: return false
 	# 与 _session_controls_state().passthrough 保持同一判定：VR180 的透视由 video.vr_passthrough
 	# 提供，display.applied_passthrough 在此模式下不一定为真，旧门控会把 MR 按钮整体隐藏。
 	# 两条透视路径任一成立即应提供 MR 调光：display 相机（含 VR180 普通 MR 播放）或
 	# VR180 的 video.vr_passthrough 模式；不能用互斥分支，否则 VR180 普通播放会被误判关闭。
-	var a: bool = display.mr_passthrough_active()
-	var b: bool = _vr_passthrough_active()
-	if a != _mr_dbg_a or b != _mr_dbg_b:
-		_mr_dbg_a = a; _mr_dbg_b = b
-		print("MRDIM: gate disp=", a, " vr=", b, " applied=", display.applied_passthrough, " keep=", display.keep_scenery, " preview=", display.preview)
-	return a or b
+	return display.mr_passthrough_active() or _vr_passthrough_active()
 
 ## 拖动预览：只广播到显示与所有菜单入口，不落盘。
 func _preview_passthrough_level(value: float) -> void:
@@ -12128,14 +12113,6 @@ func _preview_passthrough_level(value: float) -> void:
 	if clamped < 0.999 and _mr_passthrough_active() and _alpha_keep_background():
 		_on_setting_changed("alpha_keep_background", false)
 	if display: display.set_passthrough_level(clamped)
-	if is_instance_valid(player_menu):
-		player_menu._mr_preview = clamped
-		player_menu._refresh_mr()
-	if is_instance_valid(vr_passthrough_menu):
-		vr_passthrough_menu.level = clamped
-		vr_passthrough_menu._refresh()
-	if is_instance_valid(recent_menu):
-		recent_menu.web_browser.set_mr_state(_mr_passthrough_active(), clamped)
 
 ## 松手提交：先持久化设置，再复用预览路径广播，保证显示与所有入口终值一致。
 func _commit_passthrough_level(value: float) -> void:

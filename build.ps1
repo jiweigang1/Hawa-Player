@@ -74,13 +74,17 @@ if (-not $SkipBuild) {
 }
 if (-not (Test-Path -LiteralPath $apkPath)) { throw "Expected APK not found: $apkPath" }
 
-$verifyArgs = @(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass',
-    '-File', (Join-Path $tools 'Verify-PlayerApk.ps1'),
-    '-ApkPath', $apkPath,
-    '-ToolRoot', $ToolRoot
-)
-Invoke-LoggedStep -Name 'Verify-PlayerApk.ps1 (asset, signature and alignment checks)' -Arguments $verifyArgs -LogFile (Join-Path $logDir 'verify-player-apk.log')
+if ($SkipBuild) {
+    # The normal path already ran the full post-export verification inside
+    # Build-Player.ps1; re-verify only when reusing a pre-existing APK.
+    $verifyArgs = @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $tools 'Verify-PlayerApk.ps1'),
+        '-ApkPath', $apkPath,
+        '-ToolRoot', $ToolRoot
+    )
+    Invoke-LoggedStep -Name 'Verify-PlayerApk.ps1 (asset, signature and alignment checks)' -Arguments $verifyArgs -LogFile (Join-Path $logDir 'verify-player-apk.log')
+}
 
 $sizeMb = [math]::Round((Get-Item -LiteralPath $apkPath).Length / 1MB, 1)
 $elapsed = [math]::Round($totalWatch.Elapsed.TotalMinutes, 1)

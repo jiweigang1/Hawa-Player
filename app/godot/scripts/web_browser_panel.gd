@@ -1,7 +1,5 @@
 extends RefCounted
 signal effects_changed
-signal mr_level_previewed(value: float)
-signal mr_level_committed(value: float)
 ## The footer's hand lock was clicked; hand_locked mirrors viewing_hand_lock.gd for the windows.
 signal hand_lock_requested
 var hand_locked := false
@@ -1138,9 +1136,6 @@ func refresh_windows() -> void:
 	for item in windows.values():
 		if item.visible: item.refresh()
 
-func set_mr_state(active: bool, level: float) -> void:
-	for item in windows.values():
-		item.set_mr_state(active, level)
 func relocate_view(previous: Transform3D, current: Transform3D) -> void:
 	if previous.is_equal_approx(current): return
 	cancel()

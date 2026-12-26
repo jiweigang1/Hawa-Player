@@ -24,7 +24,7 @@ D:\DevCache\thru3d-toolchain\pwsh\7.4.6\pwsh.exe -ExecutionPolicy Bypass -File .
 
 常用参数：
 - `build.ps1 -SkipUnitTests`：跳过 Gradle 单元测试。
-- `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行完整校验。
+- `build.ps1 -SkipBuild`：跳过 Gradle/Godot 导出，仅对已有 APK 重新执行完整校验（常规构建的校验已并入 `tools/Build-Player.ps1`，导出后即完成，不再重复跑两遍）。
 - `publish.ps1 -Build`：先执行完整编译再安装。
 - `publish.ps1 -CleanInstall`：先卸载 `com.wapok.thru3d` 再安装（头显存储不足报 `INSTALL_FAILED_INSUFFICIENT_STORAGE` 时使用）。
 - `publish.ps1 -Launch`：安装完成后自动启动应用（若设备处于 `unauthorized`/`offline`，会等待最多 30 秒供你在头显内勾选“始终允许”并确认，无需重跑脚本）。

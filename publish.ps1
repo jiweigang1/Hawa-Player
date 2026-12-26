@@ -5,7 +5,7 @@ param(
     [string]$Connect,
     [string]$ApkPath,
     [switch]$Build,
-    [switch]$CleanInstall,
+    [switch]$KeepData,
     [switch]$Launch,
     [switch]$LaunchOnly
 )
@@ -146,13 +146,13 @@ Set-Content -LiteralPath $targetFile -Value $Serial -NoNewline
 if (-not $LaunchOnly) {
     $freeKb = (& $adb -s $Serial shell df /data | Select-Object -Last 1) -split '\s+' | Where-Object { $_ -match '^\d+$' } | Select-Object -Index 2
     if ($freeKb -and [int64]$freeKb -lt 2097152) {
-        Write-Warning ("Headset free space is low ({0:N0} MiB). Consider -CleanInstall if install fails with INSTALL_FAILED_INSUFFICIENT_STORAGE." -f ([int64]$freeKb / 1024))
+        Write-Warning ("Headset free space is low ({0:N0} MiB). Default flow already reinstalls (uninstall + install); only pass -KeepData to preserve data." -f ([int64]$freeKb / 1024))
     }
 
     $sizeMb = [math]::Round((Get-Item -LiteralPath $ApkPath).Length / 1MB, 1)
     Write-Output "==> Installing $(Split-Path -Leaf $ApkPath) ($sizeMb MiB) to $Serial ($package)"
 
-    if ($CleanInstall) {
+    if (-not $KeepData) {
         $installed = & $adb -s $Serial shell pm path $package 2>$null
         if ($installed) {
             Write-Output "==> Uninstalling existing $package (official com.thru3d.quest is kept)"
@@ -163,7 +163,7 @@ if (-not $LaunchOnly) {
 
     & $adb -s $Serial install -r $ApkPath
     if ($LASTEXITCODE -ne 0) {
-        throw "adb install failed. If the error is INSTALL_FAILED_INSUFFICIENT_STORAGE or signature conflict, run: ./publish.ps1 -CleanInstall"
+        throw "adb install failed. If the error is INSTALL_FAILED_INSUFFICIENT_STORAGE or signature conflict, drop -KeepData to force a clean reinstall."
     }
 
     Write-Output "==> Installed version:"

@@ -46,11 +46,6 @@ const MUSIC_OPEN := 981
 const CAPTURE := 982
 const CAPTURE_PICTURE := 983
 const CAPTURE_RECORD := 984
-const MR_OPACITY := 998011
-const MR_RAIL_CENTER_Y := 0.455
-const MR_RAIL_SIZE := Vector2(0.16, 0.40)
-const MR_OPACITY_RAIL := 998012
-const MR_OPACITY_RESET := 998013
 const PIP := 998000
 const PIP_COUNT := 998010
 const PipControls := preload("res://scripts/video_pip_controls.gd")
@@ -123,7 +118,6 @@ var _listening_status: Label3D
 var _audio_source := ""
 var choices := ChoiceFields.new(self)
 signal setting_requested(key: String, value: Variant)
-signal passthrough_level_preview(value: float)
 const MODE := 120
 static var SELECTED: Color:
 	get: return UiTheme.color("selected")
@@ -583,12 +577,6 @@ var _file_audio_target := -1
 var _file_volume_names: Array = []
 var _depth_open := false
 var _depth_hand := ""
-var _mr_hand := ""
-var _mr_open := false
-var _mr_preview := 1.0
-var _mr_knob: MeshInstance3D
-var _mr_fill: MeshInstance3D
-var _mr_label: Label3D
 var _depth_sent := -1
 var _depth_fill: MeshInstance3D
 var _depth_knob: MeshInstance3D
@@ -801,99 +789,15 @@ func allows_pip_input() -> bool:
 	return visible and section == 0 and _state.get("has_video", false) and _adjustment.is_empty() \
 		and choices.opened.is_empty() and not _audio_open and not disc_titles.opened and not _mode_open and not _subtitle_open and not bookmarks.opened and not _failure_open and not has_pointer_capture() and not has_expanded_library()
 
-## 松手结束拖动：延迟一帧发提交信号，避免在指针释放流程内同步重建菜单而打断拖动。
-func _finish_mr_drag() -> void:
-	var committed_level := _mr_preview
-	if not _mr_hand.is_empty():
-		var hand := _mr_hand
-		_mr_hand = ""
-		_restore_after_adjustment()
-		(func(): setting_requested.emit("passthrough_level", committed_level)).call_deferred()
-
-## 拖动预览：按 1% 步进吸附，值变化才发信号，避免每帧重复刷新。
-func _set_mr_at(y: float) -> void:
-	var frac := clampf((y - MR_RAIL_CENTER_Y) / MR_RAIL_SIZE.y + 0.5, 0.0, 1.0)
-	var previous := _mr_preview
-	_mr_preview = snappedf(frac, 0.01)
-	if is_equal_approx(_mr_preview, previous): return
-	passthrough_level_preview.emit(_mr_preview)
-	_refresh_mr()
-
-func _refresh_mr() -> void:
-	if _mr_knob == null or not is_instance_valid(_mr_knob): return
-	var centre := Vector2(-0.42, MR_RAIL_CENTER_Y)
-	var fill_h := MR_RAIL_SIZE.y * _mr_preview
-	_mr_knob.position = Vector3(centre.x, centre.y - MR_RAIL_SIZE.y * 0.5 + fill_h, 0.034)
-	_mr_fill.mesh.size = Vector2(0.012, maxf(0.001, fill_h))
-	_mr_fill.position = Vector3(centre.x, centre.y - MR_RAIL_SIZE.y * 0.5 + fill_h * 0.5, 0.033)
-	_mr_fill.material_override.set_shader_parameter("surface_size", _mr_fill.mesh.size)
-	_mr_label.text = "%d%%" % roundi(_mr_preview * 100.0)
-
-## 绘制 MR 调光面板：底板 + 竖向轨道 + 透明命中区 + 填充 + 旋钮 + 百分比标签 + 重置按钮。
-## 每次菜单重绘都会整棵重建，控件引用保存在成员变量供拖动时原地更新。
-## 绘制原理：每个可见件都是一张 QuadMesh 面片，靠 SURFACE shader 的 render_priority 决定叠放次序
-## （底板10 < 轨道14 < 填充15 < 旋钮17），位置 z 仅作微小错位防止 z-fighting；交互件是无形按钮。
-func _draw_mr_opacity_rail(centre: Vector2) -> void:
-	# 先记录当前子节点快照，最后 _raise_quick_popup 据此把新件抬到快速面板之上，避免被背景盖住。
-	var before := get_children()
-	# 轨道中心：x 取按钮中心，y 用全局常量 MR_RAIL_CENTER_Y 对齐轨道槽。
-	var rail_centre := Vector2(centre.x, MR_RAIL_CENTER_Y)
-	# 轨道底端 y：中心向下半个轨高（世界单位米）。
-	var bottom := rail_centre.y - MR_RAIL_SIZE.y * 0.5
-	# 轨道顶端 y：中心向上半个轨高。
-	var top := rail_centre.y + MR_RAIL_SIZE.y * 0.5
-	# 底板顶边：在轨道顶端上方再留 0.115，给百分比标签和重置按钮腾位置。
-	var panel_top := top + 0.115
-	# 半透明底板，略微外扩以容纳标签与重置按钮。
-	# _quad(尺寸, 位置, 颜色, 渲染优先级10=底板)：宽比轨道略宽 0.02，高=底板范围，z=0.001 垫底。
-	var panel := _quad(Vector2(MR_RAIL_SIZE.x + 0.02, panel_top - bottom), Vector3(centre.x, (panel_top + bottom) * 0.5, 0.001), Color(PANEL, 1.0), 10)
-	# 底板用大圆角（0.05），区别于普通控件的 0.012。
-	panel.material_override.set_shader_parameter("corner_radius", 0.05)
-	# 挂上节点并登记到 _decorations（重绘时统一清理）；_block_rays 把底板注册为射线挡板，防止射线穿透点到背后的控件。
-	add_child(panel); _decorations.append(panel); _block_rays(panel, panel.mesh.size, 0.04)
-	# 轨道背景槽（底层，灰色）。
-	# 固定宽 0.012 的竖条，优先级14 盖在底板(10)上，灰槽是未调节部分的背景。
-	var track := _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, rail_centre.y, 0.024), UiTheme.color("track"), 14)
-	add_child(track); _decorations.append(track)
-	# 透明命中按钮：覆盖整条轨道区域接收射线，拖动时由它把指针抓进来。
-	_button(MR_OPACITY_RAIL, "", rail_centre, MR_RAIL_SIZE, true)
-	# 按钮本身不可见：底色全透明，这样看到的是轨道/填充/旋钮，而不是按钮面。
-	_buttons.back().base_color = Color(TILE, 0)
-	_buttons.back().node.material_override.set_shader_parameter("surface_color", Color(TILE, 0))
-	# 已调部分的彩色填充条，长度随预览值变化（见 _refresh_mr）。
-	# 优先级15 高于轨道槽(14)：从 bottom 起向上生长，叠出“已调/未调”分界。
-	_mr_fill = _quad(Vector2(0.012, MR_RAIL_SIZE.y), Vector3(centre.x, bottom, 0.033), ACCENT, 15)
-	add_child(_mr_fill); _decorations.append(_mr_fill)
-	# 旋钮：用户实际拖拽的抓手。
-	# 优先级17 最高，保证始终浮在填充条之上；初位置在 bottom，由 _refresh_mr 按预览值上推。
-	_mr_knob = _quad(Vector2.ONE * 0.03, Vector3(centre.x, bottom, 0.034), UiTheme.color("knob"), 17)
-	# 非默认主题时给旋钮描边，保证可辨识度。
-	_style_slider_marker(_mr_knob)
-	# 旋钮用较大圆角，视觉上接近圆形。
-	_mr_knob.material_override.set_shader_parameter("corner_radius", 0.015)
-	add_child(_mr_knob); _decorations.append(_mr_knob)
-	# 百分比文本标签（初值空串，由 _refresh_mr 填）。
-	# _label 建 3D 文本节点，字号16，位置在轨道顶端上方 0.038。
-	_mr_label = _label("", Vector3(centre.x, top + 0.038, 0.034), 16)
-	# 重置按钮：恢复 100% 透视。
-	_round(MR_OPACITY_RESET, "refresh", Vector2(centre.x, top + 0.092), 0.05, true, false, I18n.t("Reset to 100%"))
-	# 依当前 _mr_preview 统一摆好填充条长度、旋钮高度和百分比文本。
-	_refresh_mr()
-	# 借助开头的 before 快照，把本面板整棵抬到快速面板之上，避免被背景盖住。
-	_raise_quick_popup(before)
-
 func _finish_depth_drag() -> void:
 	if not _depth_hand.is_empty():
 		_depth_hand = ""
 		_restore_after_adjustment()
 		depth_strength_committed.emit()
 
-func _close_depth_slider(close_mr: bool = true) -> void:
+func _close_depth_slider() -> void:
 	_finish_depth_drag()
 	_depth_open = false
-	if close_mr:
-		_finish_mr_drag()
-		_mr_open = false
 
 ## Pop controls above the transport before the owning app hides the transport itself.
 ## Leaves the page a group of settings opened in the modern layout; false on a panel's first page.
@@ -1252,7 +1156,7 @@ func _draw_menu() -> void:
 		_subtitle_offset = 0
 		_subtitle_files_open = false; _subtitle_files_offset = 0
 	_subtitle_source = str(_state.get("source_uri", ""))
-	if not _can_depth(): _close_depth_slider(false)
+	if not _can_depth(): _close_depth_slider()
 	if _failure_open:
 		_draw_bar()
 		_draw_popup(_draw_failure_panel)
@@ -1583,7 +1487,7 @@ func _draw_bar() -> void:
 			I18n.t("Pause" if _pausable() else "Play"))
 	if _cast_allowed("next_video"): _glyph(103, "next_video", Vector2(0.13, row), 0.08, _enabled("next_video"), I18n.t("Next video"))
 	var spatial := bool(_state.get("spatial_video", false))
-	if spatial: _close_depth_slider(false)
+	if spatial: _close_depth_slider()
 	_sample_control(104, "alpha", Vector2(0.26 if spatial else 0.23, row), 0.075, _enabled("alpha"), I18n.t("AI portrait passthrough"), I18n.t("AI portrait passthrough"))
 	_matte_busy = _busy_ring(_buttons.back().node, 0.075)
 	if not spatial:
@@ -1635,16 +1539,6 @@ func _shortcuts_yield() -> bool: return _volume_open
 
 func _draw_bar_shortcuts(show_bookmarks: bool) -> void:
 	# Floating actions above the bar.
-	# MR 未激活时强制收起调光面板并释放拖动；激活时进入下面的注册分支。
-	if not _state.get("mr_passthrough_active", false): _mr_open = false; _mr_hand = ""
-	if _state.get("mr_passthrough_active", false):
-		# 面板收起时用持久化值复位预览，保证每次展开都从已保存状态出发。
-		if not _mr_open: _mr_preview = float(_state.get("passthrough_level", 1.0))
-		# MR opacity 圆形按钮：点击展开/收起调光面板；展开态高亮（SELECTED）。
-		_round(MR_OPACITY, "adjust", Vector2(-0.42, 0.215), 0.08, true, _mr_open, I18n.t("MR opacity"))
-		if _mr_open: _buttons.back().base_color = SELECTED
-		# 展开时绘制滑条面板（轨道+填充+旋钮+百分比标签+重置按钮）。
-		if _mr_open: _draw_mr_opacity_rail(Vector2(-0.42, 0.215))
 	_round(PIP, "pip", Vector2(_pip_button_x(), 0.215), 0.08, bool(_state.get("has_video", false)) and bool(_state.get("pip_available", true)), int(_state.get("pip_count", 0)) > 0,
 		I18n.t("Finish recording to open picture in picture" if not _state.get("pip_available", true) and _state.get("capture", {}).get("recording", false) else "Picture in picture"))
 	if not _state.get("pip_available", true) and _state.get("capture", {}).get("recording", false): _buttons.back()["hover_disabled"] = true
@@ -2934,13 +2828,6 @@ func press_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: b
 		_adjust_pressed_ms = Time.get_ticks_msec(); _adjust_seen_ms = _adjust_pressed_ms; _adjust_keep_menu = false
 		_set_depth_at(_input_point(hit).y)
 		return true
-	# 按下调光滑条：记录抓取的手柄（双手互斥），立即跳到触点位置并开始预览。
-	if not hit.is_empty() and int(hit.target) == MR_OPACITY_RAIL:
-		if not _mr_hand.is_empty() and _mr_hand != hand: return false
-		_mr_hand = hand
-		_adjust_pressed_ms = Time.get_ticks_msec(); _adjust_seen_ms = _adjust_pressed_ms; _adjust_keep_menu = false
-		_set_mr_at(_input_point(hit).y)
-		return true
 	if not hit.is_empty() and int(hit.target) == VOLUME:
 		# The press sets the level; holding the trigger drags it (update_pointer).
 		if not _volume_hand.is_empty() and _volume_hand != hand: return false
@@ -2965,7 +2852,6 @@ func cancel_for_hand_lock(hand: String) -> void:
 		_choice_hold.clear(); _restore_after_adjustment()
 	if _nudge.get("hand", "") == hand: _nudge.clear()
 	if _depth_hand == hand: _depth_hand = ""; _restore_after_adjustment()
-	if _mr_hand == hand: _mr_hand = ""; _restore_after_adjustment()
 	cancel_pointer(hand)
 
 func cancel_pointer(hand: String) -> void:
@@ -2974,7 +2860,6 @@ func cancel_pointer(hand: String) -> void:
 	if _icon_tap.get("hand") == hand: _icon_tap.clear()
 	choices.cancel(hand)
 	if bookmarks.capture.get("hand", "") == hand: bookmarks.cancel()
-	if hand == _mr_hand: _mr_hand = ""
 	if hand == _seek_hand:
 		_seek_hand = ""
 		_seek_preview = -1
@@ -2987,12 +2872,6 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 	super(hand, origin, direction, tracked and not on_library)
 	pip_controls.update()
 	if has_expanded_library(): expanded_library.update_pointer(hand, origin, direction, tracked and on_library)
-	if _mr_hand == hand:
-		if not tracked or not visible:
-			_finish_mr_drag()
-		else:
-			var mr_point: Variant = project_pointer(origin, direction, Transform3D.IDENTITY, true)
-			if mr_point != null: _set_mr_at(float(mr_point.y))
 	if _track_drag.get("hand") == hand:
 		if not tracked or not visible or _track_drag.source != str(_state.get("source_uri", "")): _track_drag.clear()
 		else:
@@ -3033,14 +2912,6 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 			var adjust_point: Variant = _plane_point(origin, direction, _adjust_target)
 			if adjust_point != null: _set_adjustment_at(float(adjust_point.x))
 			_sync_adjust_clear()
-	if hand == _mr_hand:
-		if not visible or not tracked or not _mr_open or not _state.get("mr_passthrough_active", false):
-			_finish_mr_drag()
-		else:
-			_adjust_seen_ms = Time.get_ticks_msec()
-			var mr_point: Variant = _plane_point(origin, direction, MR_OPACITY_RAIL)
-			if mr_point != null: _set_mr_at(float(mr_point.y))
-			_sync_adjust_clear()
 	if hand == _depth_hand:
 		if not visible or not tracked or not _depth_open or not _can_depth():
 			_finish_depth_drag()
@@ -3056,9 +2927,6 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 		_set_volume_at(float(point.y))
 
 func release_pointer(hand: String, _origin: Vector3, _direction: Vector3, _tracked: bool) -> void:
-	if _mr_hand == hand:
-		_finish_mr_drag()
-		return
 	_release_footer(hand, _origin, _direction, _tracked)
 	if _nudge.get("hand", "") == hand: _end_nudge()
 	if _choice_hold.get("hand", "") == hand:
@@ -3093,7 +2961,7 @@ func _bar_key() -> String:
 
 func _bar_content_key() -> String:
 	return str([_quality_on(), _state.get("danmaku", {}), _state.get("hand_lock_available", false), _state.get("subtitle_encoding_row", {}), _state.get("audio_play_during_video", false), _state.get("audio_current", ""), _state.get("audio_title", ""), _state.get("audio_paused", true), _state.get("audio_active", false),
-		_state.get("narration_voice_kind", "preset"), _state.get("narration_custom_voice", ""), _state.get("narration_personal_voices", []), _state.get("narration_voice_warning", ""), _state.get("narration_preview_status", ""), _state.get("narration_clone_state", {}).get("revision", 0)]) + _base_bar_key() + str([_mr_open, _state.get("mr_passthrough_active", false)])
+		_state.get("narration_voice_kind", "preset"), _state.get("narration_custom_voice", ""), _state.get("narration_personal_voices", []), _state.get("narration_voice_warning", ""), _state.get("narration_preview_status", ""), _state.get("narration_clone_state", {}).get("revision", 0)]) + _base_bar_key() + str(_state.get("mr_passthrough_active", false))
 
 func _base_bar_key() -> String:
 	return str([_state.get("listening_pack_action"), _state.get("listening_pack_code"), _state.get("listening_packs"), _state.get("listening_cast"), _state.get("listening_model"), _state.get("listening_model_available"), _state.get("listening_model_installed"), _state.get("listening_model_action"), _state.get("listening_model_progress")]) + str([_state.get("reuse_last_mode", false), _state.get("chroma_requested", false), _state.get("chroma_available", false), _state.get("chroma_recording_blocked", false), _state.get("chroma_preset", "green"), _state.get("subtitle_task", {}), _state.get("subtitle_task_mode"), _state.get("listening_cache_complete"), _state.get("listening_translation_complete")]) + str([_state.get("listening_visible", _state.get("listening_available", false)), _state.get("listening_unavailable_hint", ""), _state.get("listening_available", false), _state.get("listening_enabled", false), _state.get("listening_source", "ja"), _state.get("listening_auto_start", "off"), _state.get("listening_translation_only", true), _state.get("listening_target", ""), _state.get("listening_lead", 12), _state.get("listening_state", "off")]) + str([_state.get("cast", {}), cast_state]) + str([_state.get("screen_scene_locked", false), _state.get("cinema_lights", "auto")]) + _capture_key() + str([_state.get("pip_slots", []), _state.get("pip_count", 0), _state.get("pip_available", true), int(_state.get("audio_whisper", 0)) > 0, _state.get("whisper_error", ""), _state.get("audio_session", 0), _state.get("volume_writable", true), _state.get("whisper_available", false), _state.get("clone_voice", false), _state.get("geometry", 0), _state.get("has_video", false),
@@ -4087,19 +3955,7 @@ func _activate(target: int) -> void:
 		if not was_open: _open_picture_controls()
 		else: refresh()
 		return
-	if target == MR_OPACITY:
-		print("MRDIM: mr button active=", _state.get("mr_passthrough_active", false), " open_before=", _mr_open)
-		_mr_open = not _mr_open
-		_pip_open = false; _depth_open = false
-		refresh()
-		return
-	if target == MR_OPACITY_RESET:
-		_mr_preview = 1.0
-		_refresh_mr()
-		(func(): setting_requested.emit("passthrough_level", 1.0)).call_deferred()
-		return
 	if target == PIP:
-		_mr_open = false
 		if not _state.get("has_video", false) or not _state.get("pip_available", true): return
 		var opened := _pip_open
 		_reset_navigation(); _pip_open = not opened; refresh(); return
@@ -4731,9 +4587,6 @@ func _apply_held_choice() -> void:
 
 ## What a hold keeps on show, with its hand; empty while nothing held clears the menu.
 func _menu_hold() -> Dictionary:
-	if not _mr_hand.is_empty():
-		var mr_rail := get_children().filter(func(node): return is_instance_valid(node) and absf(node.position.x + 0.42) < 0.06 and node.position.y > 0.3)
-		return {"hand": _mr_hand, "keep": mr_rail} if _mr_open and not mr_rail.is_empty() else {}
 	if not _depth_hand.is_empty():
 		var rail := _depth_rail_nodes.filter(func(node): return is_instance_valid(node))
 		return {"hand": _depth_hand, "keep": rail} if _depth_open and not rail.is_empty() else {}

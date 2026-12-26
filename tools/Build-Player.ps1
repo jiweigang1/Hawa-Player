@@ -394,14 +394,32 @@ if (-not (Test-Path -LiteralPath $androidBuildScript) -or -not (Test-Path -Liter
 
 & "$PSScriptRoot/Prepare-RecoveredAssets.ps1" -Workspace $workspace
 
-# With this fixed Godot/Vendors pair, immediate --import exit crashes on a fresh
-# extension scan. Let the editor finish its background metadata work before exit.
-# Godot warnings arrive on stderr; the exit code and the logged errors below decide.
-$ErrorActionPreference = 'Continue'
-& $env:GODOT_EXE --headless --xr-mode off --path $projectDirectory --editor --quit-after 600 2>&1 | Out-File (Join-Path $logDirectory 'godot-import.log') -Encoding utf8
-$ErrorActionPreference = 'Stop'
-if ($LASTEXITCODE -ne 0) { throw 'Godot import failed; inspect build/output/logs/godot-import.log.' }
-if ((Get-Content (Join-Path $logDirectory 'godot-import.log') -Raw) -match '(?m)^(SCRIPT ERROR:|SHADER ERROR:|ERROR:)') { throw 'Godot import reported errors.' }
+# The editor import pass costs half a minute or more and is only required when
+# project sources changed since the last stamped import. The export run below
+# rescans the filesystem itself, so a warm import cache goes straight to export.
+$importStampPath = Join-Path $artifactDirectory '.cache\godot-import.stamp'
+$projectSources = @(Get-ChildItem -LiteralPath $projectDirectory -Recurse -File -Force |
+    Where-Object { $_.FullName -notmatch '[\\/]\.godot([\\/]|$)' -and $_.FullName -notmatch '[\\/]android[\\/]build([\\/]|$)' })
+$importNeeded = -not (Test-Path -LiteralPath $importStampPath)
+if (-not $importNeeded) {
+    $stampTime = (Get-Item -LiteralPath $importStampPath).LastWriteTimeUtc
+    $importNeeded = ([int](Get-Content -LiteralPath $importStampPath -Raw) -ne $projectSources.Count) -or
+        @($projectSources | Where-Object { $_.LastWriteTimeUtc -gt $stampTime }).Count -gt 0
+}
+if ($importNeeded) {
+    # With this fixed Godot/Vendors pair, immediate --import exit crashes on a fresh
+    # extension scan. Let the editor finish its background metadata work before exit.
+    # Godot warnings arrive on stderr; the exit code and the logged errors below decide.
+    $ErrorActionPreference = 'Continue'
+    & $env:GODOT_EXE --headless --xr-mode off --path $projectDirectory --editor --quit-after 600 2>&1 | Out-File (Join-Path $logDirectory 'godot-import.log') -Encoding utf8
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -ne 0) { throw 'Godot import failed; inspect build/output/logs/godot-import.log.' }
+    if ((Get-Content (Join-Path $logDirectory 'godot-import.log') -Raw) -match '(?m)^(SCRIPT ERROR:|SHADER ERROR:|ERROR:)') { throw 'Godot import reported errors.' }
+    New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $importStampPath) | Out-Null
+    [IO.File]::WriteAllText($importStampPath, [string]$projectSources.Count)
+} else {
+    Write-Host 'Godot import cache is up to date; skipping the editor pass.'
+}
 $apkPath = Join-Path $artifactDirectory $ApkName
 $exportArguments = @('--headless','--xr-mode','off','--path',$projectDirectory)
 if ($XrVendor -eq 'Pico') {
@@ -651,6 +669,15 @@ try {
         }
     }
     if (-not ($apkArchive.Entries | Where-Object { $_.FullName -like '*openxr_action_map*' })) { throw 'APK is missing the fixed controller action map.' }
+    # Cold-start streaming guard: the export preset keeps these entries uncompressed.
+    $uidCacheEntry = $apkArchive.GetEntry('assets/.godot/uid_cache.bin')
+    if (-not $uidCacheEntry -or $uidCacheEntry.Length -le 0) { throw 'Packaged uid_cache.bin is missing or empty.' }
+    if ($uidCacheEntry.CompressedLength -ne $uidCacheEntry.Length) { throw 'Packaged uid_cache.bin must be ZIP_STORED.' }
+    $roomSceneEntry = @($apkArchive.Entries | Where-Object { $_.FullName -match '^assets/\.godot/exported/.+-room\.scn\z' }) | Select-Object -First 1
+    if (-not $roomSceneEntry -or $roomSceneEntry.Length -lt 1024) { throw 'Packaged christmas_cabin/room.scn is missing or stripped of meshes.' }
+    if ($roomSceneEntry.CompressedLength -ne $roomSceneEntry.Length) { throw 'Packaged christmas_cabin/room.scn must be ZIP_STORED.' }
+    $compressedBinaryAssets = @($apkArchive.Entries | Where-Object { $_.FullName -like 'assets/*' -and $_.FullName -match '\.(bin|scn|res|ctex)\z' -and $_.CompressedLength -ne $_.Length })
+    if ($compressedBinaryAssets.Count -gt 0) { throw "Binary streaming assets must be ZIP_STORED: $($compressedBinaryAssets[0].FullName)" }
     $fixtureHash = $null
     $maskImportedHash = $null
     if ($IncludeDiagnostics) {
@@ -813,8 +840,48 @@ foreach ($symbol in @('Java_org_vrpassthroughplayer_plugin_RvmNative_runBenchmar
     'Java_org_vrpassthroughplayer_plugin_DepthNative_createPhoto','Java_org_vrpassthroughplayer_plugin_DepthNative_processPhoto')) {
     if (-not $symbols.Contains($symbol)) { throw "Missing native JNI symbol: $symbol" }
 }
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex packages --defined-only $apkPath 2>&1 | Out-File (Join-Path $logDirectory 'apk-dex-packages.log') -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw 'APK DEX inspection failed.' }
+# The packaged dex changes only when the Java/Kotlin plugin sources change. Key the
+# expensive apkanalyzer JVM invocations by a dex-content hash so an unchanged plugin
+# reuses the previous inspection output instead of ~20 cold JVM starts over the
+# multi-GB APK; every assertion below still runs against the resulting text.
+$script:apkDexHash = $null
+$dexInspectionCacheDirectory = Join-Path $artifactDirectory '.cache\dex'
+function Get-ApkDexHash {
+    if ($null -ne $script:apkDexHash) { return $script:apkDexHash }
+    $archive = [IO.Compression.ZipFile]::OpenRead($apkPath)
+    try {
+        $incremental = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+        try {
+            foreach ($entry in @($archive.Entries | Where-Object { $_.FullName -match '^classes\d*\.dex$' } | Sort-Object -Property FullName)) {
+                $incremental.AppendData([Text.Encoding]::UTF8.GetBytes($entry.FullName))
+                $stream = $entry.Open()
+                try {
+                    $buffer = New-Object byte[] 1048576
+                    while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                        $incremental.AppendData($buffer, 0, $read)
+                    }
+                } finally { $stream.Dispose() }
+            }
+            $script:apkDexHash = (Convert-HexString ($incremental.GetHashAndReset())).ToLowerInvariant()
+            return $script:apkDexHash
+        } finally { $incremental.Dispose() }
+    } finally { $archive.Dispose() }
+}
+function Invoke-DexInspection([string[]]$InspectionArguments, [string]$InspectionLog) {
+    New-Item -ItemType Directory -Force -Path $dexInspectionCacheDirectory | Out-Null
+    $cachePath = Join-Path $dexInspectionCacheDirectory ((Get-ApkDexHash) + '-' + [IO.Path]::GetFileName($InspectionLog))
+    if (Test-Path -LiteralPath $cachePath) {
+        Copy-Item -LiteralPath $cachePath -Destination $InspectionLog -Force
+        return 0
+    }
+    & "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" @InspectionArguments 2>&1 | Out-File $InspectionLog -Encoding utf8
+    $inspectionExit = $LASTEXITCODE
+    if ($inspectionExit -eq 0) { Copy-Item -LiteralPath $InspectionLog -Destination $cachePath -Force }
+    return $inspectionExit
+}
+
+$dexPackagesExit = Invoke-DexInspection -InspectionArguments @('dex','packages','--defined-only',$apkPath) -InspectionLog (Join-Path $logDirectory 'apk-dex-packages.log')
+if ($dexPackagesExit -ne 0) { throw 'APK DEX inspection failed.' }
 $dexReport = Get-Content (Join-Path $logDirectory 'apk-dex-packages.log') -Raw
 foreach ($externalClass in @('ExternalPlaybackActivity','ExternalPlaybackStreams','ExternalPlaybackPending')) {
     if ($dexReport -notmatch ('(?m)\sorg\.vrpassthroughplayer\.plugin\.' + $externalClass + '\r?$')) {
@@ -826,8 +893,8 @@ if ($dexReport -notmatch '(?m)\scom\.godot\.game\.GodotLaunchIntentGuard\r?$') {
 }
 foreach ($launchEntry in @('onCreate(Landroid/os/Bundle;)V','onNewIntent(Landroid/content/Intent;)V')) {
     $launchEntryLog = Join-Path $logDirectory ($launchEntry.Split('(')[0] + '-launch-guard-dex.log')
-    & "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class com.godot.game.GodotApp --method $launchEntry $apkPath 2>&1 | Out-File $launchEntryLog -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { throw 'APK host launch entry inspection failed.' }
+    $launchEntryExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','com.godot.game.GodotApp','--method',$launchEntry,$apkPath) -InspectionLog $launchEntryLog
+    if ($launchEntryExit -ne 0) { throw 'APK host launch entry inspection failed.' }
     $launchEntryCode = Get-Content $launchEntryLog -Raw
     $guardCall = $launchEntryCode.IndexOf('GodotLaunchIntentGuard;->sanitize(')
     $parentCall = $launchEntryCode.IndexOf('GodotActivity;->' + $launchEntry.Split('(')[0] + '(')
@@ -846,17 +913,17 @@ foreach ($smbClass in @('org.codelibs.jcifs.smb.impl.SmbFile','org.codelibs.jcif
 foreach ($expectedClass in @('androidx.media3.exoplayer.ExoPlayer','okhttp3.OkHttpClient','okhttp3.Call','okio.BufferedSource','org.vrpassthroughplayer.plugin.CancellableMediaConnection','org.vrpassthroughplayer.plugin.LocalVideoBridge','org.vrpassthroughplayer.plugin.LocalVideoPicker','org.vrpassthroughplayer.plugin.MediaSessionGate','org.vrpassthroughplayer.plugin.RvmNative','org.vrpassthroughplayer.plugin.RvmBenchmarkRunner','org.vrpassthroughplayer.plugin.RvmRuntime','org.vrpassthroughplayer.plugin.RvmProfiles','org.vrpassthroughplayer.plugin.FramePairGate','org.vrpassthroughplayer.plugin.RvmVideoProbe')) {
     if ($dexReport -notmatch ('(?m)\s' + [regex]::Escape($expectedClass) + '\r?$')) { throw "APK is missing required media class: $expectedClass" }
 }
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method 'restart_video_at(III)I' $apkPath 2>&1 | Out-File (Join-Path $logDirectory 'c05-plugin-method.log') -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw 'APK seek method inspection failed.' }
+$restartVideoExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method','restart_video_at(III)I',$apkPath) -InspectionLog (Join-Path $logDirectory 'c05-plugin-method.log')
+if ($restartVideoExit -ne 0) { throw 'APK seek method inspection failed.' }
 $seekMethod = Get-Content (Join-Path $logDirectory 'c05-plugin-method.log') -Raw
 if (-not $seekMethod.Contains('.method public final restart_video_at(III)I') -or -not $seekMethod.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;') -or -not $seekMethod.Contains('LocalVideoBridge;->restart(III)I')) { throw 'APK seek method/signature/runtime Godot binding differs from the contract.' }
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method 'request_rvm_profile_benchmark(ZLjava/lang/String;)I' $apkPath 2>&1 | Out-File (Join-Path $logDirectory 'r01-plugin-method.log') -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw 'APK profile benchmark method inspection failed.' }
+$profileBenchmarkExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method','request_rvm_profile_benchmark(ZLjava/lang/String;)I',$apkPath) -InspectionLog (Join-Path $logDirectory 'r01-plugin-method.log')
+if ($profileBenchmarkExit -ne 0) { throw 'APK profile benchmark method inspection failed.' }
 $profileMethod = Get-Content (Join-Path $logDirectory 'r01-plugin-method.log') -Raw
 if (-not $profileMethod.Contains('.method public final request_rvm_profile_benchmark(ZLjava/lang/String;)I') -or -not $profileMethod.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;')) { throw 'APK profile method/Godot annotation differs.' }
 & "$workspace\tools\Verify-RenderBridge.ps1" -ToolRoot $ToolRoot -ApkPath $apkPath
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method 'set_mpv_audio(IIDZ)Z' $apkPath 2>&1 | Out-File (Join-Path $logDirectory 'mpv-audio-plugin-method.log') -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw 'APK MPV audio method inspection failed.' }
+$mpvAudioExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method','set_mpv_audio(IIDZ)Z',$apkPath) -InspectionLog (Join-Path $logDirectory 'mpv-audio-plugin-method.log')
+if ($mpvAudioExit -ne 0) { throw 'APK MPV audio method inspection failed.' }
 $audioMethod = Get-Content (Join-Path $logDirectory 'mpv-audio-plugin-method.log') -Raw
 if (-not $audioMethod.Contains('.method public final set_mpv_audio(IIDZ)Z') -or -not $audioMethod.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;') -or -not $audioMethod.Contains('MpvVideoBridge;->setAudio(IIDZ)Z')) { throw 'APK MPV audio method/Godot annotation differs.' }
 & "$workspace\tools\Verify-MpvCandidate.ps1" -ToolRoot $ToolRoot -Candidate $MpvCandidate -ApkPath $apkPath
@@ -868,22 +935,22 @@ foreach ($binding in @(@('set_mpv_subtitle(II)Z', 'setSubtitle(II)Z'), @('get_mp
     @('narration_voice_manager_request(Ljava/lang/String;)Z', 'voiceManagerRequest(Ljava/lang/String;)Z'), @('narration_voice_manager_status()Ljava/lang/String;', 'voiceManagerStatus()Ljava/lang/String;'))) {
     $methodName = $binding[0].Split('(')[0]
     $methodLog = Join-Path $logDirectory ($methodName + '-dex.log')
-    & "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method $binding[0] $apkPath 2>&1 | Out-File $methodLog -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { throw "APK subtitle method inspection failed: $methodName" }
+    $subtitleMethodExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method',$binding[0],$apkPath) -InspectionLog $methodLog
+    if ($subtitleMethodExit -ne 0) { throw "APK subtitle method inspection failed: $methodName" }
     $methodText = Get-Content $methodLog -Raw
     if (-not $methodText.Contains('.method public final ' + $binding[0]) -or -not $methodText.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;') -or -not $methodText.Contains('MpvVideoBridge;->' + $binding[1])) { throw "APK subtitle binding differs: $methodName" }
 }
 foreach ($binding in @(@('request_local_video_access(Ljava/lang/String;)I', 'request(ILjava/lang/String;)Z'), @('cancel_local_video_access(I)V', 'cancel(I)V'))) {
     $name = $binding[0].Split('(')[0]
     $path = Join-Path $logDirectory ($name + '-dex.log')
-    & "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method $binding[0] $apkPath 2>&1 | Out-File $path -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { throw "APK local access method inspection failed: $name" }
+    $localAccessExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method',$binding[0],$apkPath) -InspectionLog $path
+    if ($localAccessExit -ne 0) { throw "APK local access method inspection failed: $name" }
     $method = Get-Content $path -Raw
     if (-not $method.Contains('.method public final ' + $binding[0]) -or -not $method.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;') -or -not $method.Contains('LocalVideoAccess;->' + $binding[1])) { throw "APK local access binding differs: $name" }
 }
 $pickerCancelPath = Join-Path $logDirectory 'cancel_local_video_pick-dex.log'
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat" dex code --class org.vrpassthroughplayer.plugin.QuestPlayerPlugin --method 'cancel_local_video_pick(I)V' $apkPath 2>&1 | Out-File $pickerCancelPath -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw 'APK picker cancellation method missing.' }
+$pickerCancelExit = Invoke-DexInspection -InspectionArguments @('dex','code','--class','org.vrpassthroughplayer.plugin.QuestPlayerPlugin','--method','cancel_local_video_pick(I)V',$apkPath) -InspectionLog $pickerCancelPath
+if ($pickerCancelExit -ne 0) { throw 'APK picker cancellation method missing.' }
 $pickerCancelMethod = Get-Content $pickerCancelPath -Raw
 if (-not $pickerCancelMethod.Contains('.method public final cancel_local_video_pick(I)V') -or -not $pickerCancelMethod.Contains('.annotation runtime Lorg/godotengine/godot/plugin/UsedByGodot;') -or -not $pickerCancelMethod.Contains('runOnHostThread')) { throw 'APK picker cancellation Godot/UI binding differs.' }
 $narrationBundle = Get-Content (Join-Path $workspace 'third_party/narration/model.json') -Raw | ConvertFrom-Json

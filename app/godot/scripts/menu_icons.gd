@@ -138,6 +138,7 @@ const PATHS := {
 	"password_hidden": '<path d="M3 3L21 21M9 5.8Q16 3.5 22 12L19 15.5M5 8L2 12Q9 22 16 18M9 10Q7 16 14 15"/>',
 	# The same eye inside a small dashed frame: only a drawn window shows the room.
 	"passthrough_window": '<path d="M2 6V2H6M10 2H14M18 2H22V6M22 10V14M22 18V22H18M14 22H10M6 22H2V18M2 14V10"/><path d="M6 12Q12 6.5 18 12Q12 17.5 6 12Z"/><circle cx="12" cy="12" r="1.8"/>',
+	"adjust_dimming": '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5A8.5 8.5 0 0 0 12 20.5Z" fill="white" stroke="none"/><path d="M12 1.5V3.5M12 20.5V22.5M1.5 12H3.5M20.5 12H22.5"/>',
 	"dice": '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>',
 	"photo_batch": '<path d="M3 9V21H15M7 4H17A2 2 0 0 1 19 6V11M7 4V17H11M9 11L12 8 15 11M22 17A5 5 0 1 1 20.5 13.5M22 12V16H18"/>',
 	"photo_layout": '<rect x="8" y="5" width="8" height="14"/><path d="M2 8H5V16H2ZM19 8H22V16H19Z"/>',

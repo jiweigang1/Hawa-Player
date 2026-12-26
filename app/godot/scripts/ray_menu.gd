@@ -12,6 +12,8 @@ signal composition_nodes_added(nodes: Array, sibling: Node3D)
 signal composition_nodes_changed(nodes: Array)
 signal app_action_requested(operation: String)
 signal app_action_feedback(hand: String)
+signal dimming_preview(value: float)
+signal dimming_commit(value: float)
 
 const PAGE_SIZE := 7
 const NONE := -1
@@ -49,6 +51,21 @@ const PASSTHROUGH_REDRAW := -1022
 const EYE_SWITCH := -1023
 const SWITCH_QUEST_MODE := -1024
 const VIEW_TILT := -1025 # The next target belongs to the reset button.
+## Left of the passthrough switch; hovering or pressing it opens the dimming rail.
+const ADJUST_DIMMING := -1026
+## Transparent hit area of the dimming rail that pops up above the dimming button.
+const ADJUST_DIMMING_RAIL := -1027
+const DIMMING_RAIL_SIZE := Vector2(0.09, 0.26)
+var _dimming_open := false
+var _dimming_hover_since := -1
+var _dimming_left_at := -1
+var _dimming_hand := ""
+var _dimming_preview := 1.0
+var _dimming_x := 0.0
+var _dimming_bottom_y := 0.0
+var _dimming_knob: MeshInstance3D
+var _dimming_fill: MeshInstance3D
+var _dimming_label: Label3D
 var _tilt_fields := preload("res://scripts/choice_fields.gd").new(self, VIEW_TILT)
 const PASSTHROUGH_CHOICES := [PASSTHROUGH_FULL, PASSTHROUGH_WINDOW, PASSTHROUGH_REDRAW]
 const PASSTHROUGH_DWELL_MS := 450
@@ -559,6 +576,12 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 	if not visible:
 		return
 	_tilt_fields.update(hand, origin, direction, tracked)
+	# The dimming drag owns the ray until release, even off the rail.
+	if _dimming_hand == hand:
+		if not tracked or not _dimming_open: _finish_dimming_drag()
+		else:
+			var dimming_hit: Variant = project_pointer(origin, direction, Transform3D.IDENTITY, true)
+			if dimming_hit != null: _set_dimming_at(float(dimming_hit.y))
 	# One button hit test per hand: the quick controls and the pointer share it, unless the quick
 	# controls just rebuilt the buttons.
 	var button_hit := _gaze_button_hit(hand, origin, direction) if tracked else {}
@@ -572,6 +595,7 @@ func update_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: 
 	var hit := _pointer_hit_over(origin, direction, button_hit) if tracked else {}
 	_hover[hand] = int(hit.get("target", NONE))
 	_sync_passthrough_choices()
+	_sync_dimming_rail()
 	var valid := tracked and origin.is_finite() and direction.is_finite() and direction.length_squared() > 0.000001
 	var endpoint := Vector3.ZERO
 	if valid and not hit.is_empty(): endpoint = to_global(hit.point)
@@ -646,6 +670,7 @@ func _draw_pointer(hand: String, origin: Vector3, endpoint: Vector3, valid: bool
 func cancel_pointer(hand: String) -> void:
 	app_actions.cancel_hand(hand)
 	_tilt_fields.cancel(hand)
+	if _dimming_hand == hand: _dimming_hand = ""
 	update_pointer(hand, Vector3.ZERO, Vector3.ZERO, false)
 
 func footer_captured(hand: String = "") -> bool:
@@ -654,6 +679,7 @@ func footer_captured(hand: String = "") -> bool:
 func _release_footer(hand: String, origin: Vector3, direction: Vector3, tracked: bool) -> void:
 	app_actions.release(hand)
 	_tilt_fields.release(hand, origin, direction, tracked)
+	if _dimming_hand == hand: _finish_dimming_drag()
 
 func _update_app_actions(hand: String, hit: Dictionary, tracked: bool) -> void:
 	app_actions.update(hand, hit, tracked)
@@ -681,6 +707,10 @@ func press_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: b
 
 func _activate_hit(hit: Dictionary) -> void:
 	if not hit.get("enabled", true): return
+	if int(hit.target) == ADJUST_DIMMING_RAIL:
+		_dimming_hand = str(hit.hand)
+		_set_dimming_at(float(hit.point.y))
+		return
 	if _tilt_fields.targets.has(int(hit.target)):
 		_tilt_fields.press_hit(str(hit.hand), hit)
 		return
@@ -720,6 +750,14 @@ func _activate_footer(target: int) -> bool:
 		session_control_requested.emit(("seat_" if seated else "scene_") + str(SCENE_STANCES[index][0]))
 		refresh_session_controls(true)
 		return true
+	if target == ADJUST_DIMMING:
+		_dimming_open = not _dimming_open
+		_dimming_left_at = -1
+		if _dimming_open:
+			_passthrough_choices_open = false
+			_dimming_preview = float(_session_controls().get("passthrough_level", 1.0))
+		refresh_session_controls(true)
+		return true
 	if target in PASSTHROUGH_CHOICES:
 		session_control_requested.emit({PASSTHROUGH_FULL: "passthrough_mode_full", PASSTHROUGH_WINDOW: "passthrough_mode_window",
 			PASSTHROUGH_REDRAW: "passthrough_redraw"}[target])
@@ -739,6 +777,78 @@ func _activate_footer(target: int) -> bool:
 		session_control_requested.emit("temporary_passthrough")
 	refresh_session_controls(true)
 	return true
+
+## The ray resting on the dimming button opens its rail; leaving button and rail closes it again.
+func _sync_dimming_rail() -> void:
+	var now := Time.get_ticks_msec()
+	var targets: Array = _hover.values()
+	var on_button := targets.has(ADJUST_DIMMING)
+	var on_rail := _dimming_open and targets.has(ADJUST_DIMMING_RAIL)
+	if on_button and not _dimming_open and _dimming_hand.is_empty():
+		var button := _buttons.filter(func(item): return item.target == ADJUST_DIMMING)
+		if button.is_empty() or not button[0].enabled: _dimming_hover_since = -1; return
+		if _dimming_hover_since < 0: _dimming_hover_since = now
+		if now - _dimming_hover_since >= PASSTHROUGH_DWELL_MS:
+			_dimming_open = true; _dimming_left_at = -1
+			_passthrough_choices_open = false
+			_dimming_preview = float(_footer_state.get("passthrough_level", 1.0))
+			refresh_session_controls(true)
+		return
+	if not on_button: _dimming_hover_since = -1
+	if not _dimming_open or not _dimming_hand.is_empty(): return
+	if on_button or on_rail: _dimming_left_at = -1; return
+	if _dimming_left_at < 0: _dimming_left_at = now
+	elif now - _dimming_left_at >= PASSTHROUGH_GRACE_MS:
+		_dimming_open = false; _dimming_left_at = -1
+		refresh_session_controls(true)
+
+## 垂直调光轨道：移植自播放器菜单的 MR 滑条（透明命中钮 + 面板 + 轨道 + 填充 + 旋钮 + 百分比）。
+func _draw_dimming_rail(anchor: Vector2) -> void:
+	_dimming_x = anchor.x
+	_dimming_bottom_y = anchor.y - FOOTER_DIAMETER * 0.5 - 0.012
+	var rail_centre := Vector2(anchor.x, _dimming_bottom_y - DIMMING_RAIL_SIZE.y * 0.5)
+	_button(ADJUST_DIMMING_RAIL, "", rail_centre, DIMMING_RAIL_SIZE, true)
+	var rail_button: Dictionary = _buttons.back()
+	rail_button.base_color = Color(TILE, 0)
+	rail_button.node.material_override.set_shader_parameter("surface_color", Color(TILE, 0))
+	# 视觉节点全部作为命中按钮的子节点：局部重绘释放按钮时级联释放它们，不会叠加出多个滑球，关闭时也随按钮一起消失。
+	var host: Node3D = rail_button.node
+	var half_h := DIMMING_RAIL_SIZE.y * 0.5
+	var panel := _quad(Vector2(DIMMING_RAIL_SIZE.x + 0.024, DIMMING_RAIL_SIZE.y + 0.052), Vector3(0, -0.008, 0.018), Color(PANEL, 1.0), 10)
+	host.add_child(panel)
+	_dimming_label = _label("%d%%" % roundi(_dimming_preview * 100.0), Vector3(0, half_h + 0.014, 0.032), 16, host)
+	var track := _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, -0.01, 0.022), UiTheme.color("track"), 14)
+	host.add_child(track)
+	_dimming_fill = _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, 0, 0.031), ACCENT, 15)
+	host.add_child(_dimming_fill)
+	_dimming_knob = _quad(Vector2.ONE * 0.028, Vector3(0, 0, 0.032), UiTheme.color("knob"), 17)
+	host.add_child(_dimming_knob)
+	_style_slider_marker(_dimming_knob)
+	_refresh_dimming_rail()
+
+func _refresh_dimming_rail() -> void:
+	if _dimming_knob == null or not is_instance_valid(_dimming_knob): return
+	# 旋钮/填充是命中按钮的子节点，用 host 局部坐标：host 中心在轨道中点，故以 half_h 为基准。
+	var half_h := DIMMING_RAIL_SIZE.y * 0.5
+	var fill_h := DIMMING_RAIL_SIZE.y * _dimming_preview
+	_dimming_knob.position = Vector3(0, half_h - 0.01 - fill_h, 0.032)
+	_dimming_fill.mesh.size = Vector2(0.012, maxf(0.001, fill_h))
+	_dimming_fill.position = Vector3(0, half_h - 0.01 - fill_h * 0.5, 0.031)
+	_dimming_fill.material_override.set_shader_parameter("surface_size", _dimming_fill.mesh.size)
+	_dimming_label.text = "%d%%" % roundi(_dimming_preview * 100.0)
+
+## 拖动预览：按 1% 步进吸附，仅发预览信号不落盘；松手由 _finish_dimming_drag 提交。
+func _set_dimming_at(y: float) -> void:
+	var previous := _dimming_preview
+	_dimming_preview = snappedf(clampf((_dimming_bottom_y - 0.01 - y) / DIMMING_RAIL_SIZE.y, 0.0, 1.0), 0.01)
+	if is_equal_approx(_dimming_preview, previous): return
+	_refresh_dimming_rail()
+	dimming_preview.emit(_dimming_preview)
+
+func _finish_dimming_drag() -> void:
+	if _dimming_hand.is_empty(): return
+	_dimming_hand = ""
+	dimming_commit.emit(_dimming_preview)
 
 func _toggle_stances() -> void:
 	_scene_stances_open = not _scene_stances_open
@@ -1063,7 +1173,7 @@ func refresh_session_controls(force: bool = false) -> void:
 	_footer_state = state.duplicate()
 	for index in range(_buttons.size() - 1, -1, -1):
 		var target: int = _buttons[index].target
-		if target in [EYE_SWITCH, FOLLOW, TEMP_PASSTHROUGH, FREE_MOVEMENT, SEAT_POSTURE, CINEMA_LIGHTS, CINEMA_SEATS, SCENERY, SCENE_SETTINGS, DECOR_EXIT, app_actions.STATUS] \
+		if target in [EYE_SWITCH, FOLLOW, TEMP_PASSTHROUGH, ADJUST_DIMMING, ADJUST_DIMMING_RAIL, FREE_MOVEMENT, SEAT_POSTURE, CINEMA_LIGHTS, CINEMA_SEATS, SCENERY, SCENE_SETTINGS, DECOR_EXIT, app_actions.STATUS] \
 				or target in PASSTHROUGH_CHOICES or _scene_stance_target(target) or _tilt_fields.targets.has(target):
 			_buttons[index].node.free()
 			_buttons.remove_at(index)
@@ -1071,7 +1181,8 @@ func refresh_session_controls(force: bool = false) -> void:
 	_tilt_fields.begin(tilt_scope if _scene_stances_open and state.get("cinema_tilt") != null else "")
 	var show_passthrough: bool = state.get("passthrough_visible", false)
 	# Status is the anchor. Optional controls never shift it or the scenery entry.
-	var left := _footer_centre.x - STATUS_WIDTH * 0.5 - FOOTER_GAP - 2 * (FOOTER_DIAMETER + FOOTER_GAP)
+	# The dimming entry holds the slot left of the switch whenever the switch shows.
+	var left := _footer_centre.x - STATUS_WIDTH * 0.5 - FOOTER_GAP - (3 if show_passthrough else 2) * (FOOTER_DIAMETER + FOOTER_GAP)
 	var follow_left := left
 	device_status.position = Vector3(_footer_centre.x, _footer_centre.y, 0.002)
 	app_actions.draw_anchor()
@@ -1180,7 +1291,8 @@ func refresh_session_controls(force: bool = false) -> void:
 		var window_mode: bool = state.get("passthrough_mode", "full") == "window"
 		var on: bool = state.get("passthrough", false)
 		var choices: bool = _passthrough_choices_open and supported and not alpha
-		var centre := Vector2(follow_left + FOOTER_DIAMETER * 1.5 + FOOTER_GAP, _footer_centre.y)
+		# The dimming entry sits one slot left of the switch.
+		var centre := Vector2(follow_left + FOOTER_DIAMETER * 2.5 + FOOTER_GAP * 2, _footer_centre.y)
 		var tip := "" if choices else I18n.t(("This is not the Quest package. Install the Quest version to use passthrough." if state.get("wrong_package", false)
 			else "Passthrough unavailable on this headset right now") if not supported
 			else "Cannot switch during person passthrough" if alpha else
@@ -1189,6 +1301,16 @@ func refresh_session_controls(force: bool = false) -> void:
 		_tips.erase(TEMP_PASSTHROUGH)
 		_footer_button(TEMP_PASSTHROUGH, "passthrough_window" if window_mode and not (on and not state.get("passthrough_window", false)) else "passthrough",
 			centre, on and supported, supported and not alpha, tip)
+		# Always beside the switch; only a live passthrough makes it actionable.
+		var dimming_enabled: bool = on and supported and not alpha
+		var dimming_tip := I18n.t("Adjust dimming") if dimming_enabled else I18n.t(("Passthrough unavailable on this headset right now") if not supported
+			else "Enable temporary passthrough first" if not on else "Cannot switch during person passthrough")
+		_footer_button(ADJUST_DIMMING, "adjust_dimming", Vector2(centre.x - FOOTER_DIAMETER - FOOTER_GAP, _footer_centre.y),
+			float(state.get("passthrough_level", 1.0)) < 1.0 and dimming_enabled, dimming_enabled, dimming_tip)
+		if _dimming_open and dimming_enabled:
+			_draw_dimming_rail(Vector2(centre.x - FOOTER_DIAMETER - FOOTER_GAP, _footer_centre.y))
+		elif _dimming_open:
+			_dimming_open = false; _dimming_hand = ""
 		if choices:
 			var pitch := FOOTER_DIAMETER + FOOTER_GAP
 			var row := centre.y - pitch

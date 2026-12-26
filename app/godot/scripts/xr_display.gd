@@ -278,11 +278,8 @@ func _apply_passthrough_dim(active: bool, blackness: float) -> bool:
 			var fb: Object = Engine.get_singleton("OpenXRFbPassthroughExtension")
 			if fb.has_method("set_texture_opacity_factor"):
 				_fb_passthrough = fb
-		print("MRDIM: extension=", _fb_passthrough != null)
 	if _fb_passthrough == null:
 		return false
-	if _fb_passthrough.has_method("is_passthrough_started"):
-		print("MRDIM: started(before)=", _fb_passthrough.is_passthrough_started(), " active=", active, " blackness=", blackness)
 	if active:
 		# 实测 Quest 的 BCS brightness 即使到 -100 也压不到纯黑（blackness=1 时日志证实仍不黑），
 		# 且 CIELAB 调节手感与黑罩不同。改用相机层不透明度：与眼缓冲黑罩同为 alpha 衰减，
@@ -292,8 +289,6 @@ func _apply_passthrough_dim(active: bool, blackness: float) -> bool:
 	elif _fb_bcs_applied:
 		_fb_passthrough.set_texture_opacity_factor(1.0)
 		_fb_bcs_applied = false
-	if _fb_passthrough.has_method("is_passthrough_started"):
-		print("MRDIM: started(after)=", _fb_passthrough.is_passthrough_started())
 	return true
 
 func _set_background(transparent: bool) -> void:
