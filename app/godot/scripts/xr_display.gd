@@ -253,12 +253,13 @@ func set_passthrough_level(value: float) -> void:
 	passthrough_level = clamped
 	if environment: _set_background(applied_passthrough)
 
-## Convert the perceptual UI level into linear-light occlusion. Without this, alpha's
-## linear ramp looks bright for most of the slider and drops quickly near black.
-## 滑条值转遮蔽量：按需求取线性映射（blackness = 1 - level），拖动全程均匀变暗。
-## 曾用 gamma 2.2 转到线性光空间，实测手感非线性，故改回线性。
+## 滑条刻度是感知亮度（50% 档目标约半亮），而调光 alpha 作用在线性光空间：直接线性映射
+## 会让感知亮度约为 level^(1/2.2)——大半段偏亮、近纯黑段骤降（MR 调光非线性修复，2026-12-23）。
+## 按显示端近似 Gamma 2.2 换算线性光透过率 level^2.2，遮蔽量 blackness = 1 - level^2.2，
+## 显示端近似还原后感知亮度随滑条线性。FB 相机层滤镜（texture_opacity_factor）与眼缓冲
+## 黑罩同为线性光 alpha 衰减，共用本映射；勿回退 1 - level（50% 档感知仍约 73% 亮度）。
 static func _passthrough_blackness(level: float) -> float:
-	return 1.0 - level
+	return 1.0 - pow(level, 2.2)
 
 ## Own the MR dimming via the FB passthrough layer style (Quest): fade the camera layer opacity
 ## (texture_opacity_factor), which adjusts the passthrough camera only and leaves the mask/video
