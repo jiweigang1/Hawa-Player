@@ -10,6 +10,12 @@ var interrupted: Callable
 var elapsed := 0.0
 var wait_elapsed := 0.0
 
+## [seen]: seconds the viewer already had the logo in the launch scene. Seen long enough, it only stays
+## until the menu is there: building the menu can take seconds, and nothing else is in view meanwhile.
+func _init(seen := 0.0) -> void:
+	super()
+	elapsed = HOLD_SECONDS + FADE_SECONDS if seen >= HOLD_SECONDS else seen
+
 func _ready() -> void:
 	name = "StartupLogo"
 	position = Vector3(0, 0, -1.8)
@@ -24,6 +30,9 @@ func _process(delta: float) -> void:
 		# Positional tracking may be disabled (3DoF); never block startup on it.
 		wait_elapsed += minf(delta, 0.1)
 		if wait_elapsed < MAX_WAIT_SECONDS: return
+	if elapsed >= HOLD_SECONDS + FADE_SECONDS:
+		_finish()
+		return
 	elapsed += minf(delta, 0.1)
 	var material := material_override as StandardMaterial3D
 	material.albedo_color.a = 1.0 - clampf((elapsed - HOLD_SECONDS) / FADE_SECONDS, 0.0, 1.0)
@@ -31,6 +40,6 @@ func _process(delta: float) -> void:
 
 func _finish() -> void:
 	set_process(false)
-	hide()
 	finished.emit()
+	hide()
 	queue_free()
