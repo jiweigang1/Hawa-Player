@@ -674,7 +674,9 @@ func cancel_pointer(hand: String) -> void:
 	update_pointer(hand, Vector3.ZERO, Vector3.ZERO, false)
 
 func footer_captured(hand: String = "") -> bool:
-	return not _tilt_fields.capture.is_empty() and (hand.is_empty() or _tilt_fields.capture.hand == hand)
+	var tilt_capture: bool = not _tilt_fields.capture.is_empty() and (hand.is_empty() or _tilt_fields.capture.hand == hand)
+	var dimming_capture: bool = not _dimming_hand.is_empty() and (hand.is_empty() or _dimming_hand == hand)
+	return tilt_capture or dimming_capture
 
 func _release_footer(hand: String, origin: Vector3, direction: Vector3, tracked: bool) -> void:
 	app_actions.release(hand)
@@ -849,6 +851,8 @@ func _finish_dimming_drag() -> void:
 	if _dimming_hand.is_empty(): return
 	_dimming_hand = ""
 	dimming_commit.emit(_dimming_preview)
+	# 拖动期间跳过了非强制重绘；松手后一次性同步档位高亮与其余 footer state。
+	refresh_session_controls(true)
 
 func _toggle_stances() -> void:
 	_scene_stances_open = not _scene_stances_open
@@ -1168,6 +1172,8 @@ func _session_controls() -> Dictionary:
 
 func refresh_session_controls(force: bool = false) -> void:
 	if not device_status: return
+	# 拖动期间百分比会持续改变 footer state；此时重建会反复销毁滑条及其命中面，导致卡顿。
+	if not force and not _dimming_hand.is_empty(): return
 	var state := _session_controls()
 	if not force and state == _footer_state: return
 	_footer_state = state.duplicate()

@@ -267,10 +267,10 @@ static func _passthrough_blackness(level: float) -> float:
 ## opaque black would occlude the cutout). Called on every background change so a released slider
 ## resets the camera to neutral brightness.
 func _apply_passthrough_dim(active: bool, blackness: float) -> bool:
-	# 无位置追踪（3DoF/追踪关闭）时完全不碰 FB passthrough 接口：调用会让 wrapper 拉起显式
-	# passthrough 层，Guardian 在无追踪下查询空间锚点失败并弹「需要开启追踪」系统框。
-	# 历史版本无追踪可启动，就是因为没有这条显式 passthrough 层路径。
-	if head_tracking_mode() != HeadTrackingMode.FULL_6DOF:
+	# session_begun/visible 可能仍带着上一会话的 FULL_6DOF 缓存位姿；此时创建显式透视层会在
+	# 启动阶段触发 Guardian「需要开启追踪」。只在已聚焦且实时 6DoF 可用时触碰 FB 接口，其余
+	# 阶段继续使用 eye-buffer veil，恢复无追踪也可启动的行为。
+	if session_state != "session_focussed" or head_tracking_mode() != HeadTrackingMode.FULL_6DOF:
 		return false
 	if not _fb_passthrough_checked:
 		_fb_passthrough_checked = true

@@ -24,6 +24,7 @@ config/distribution_channel="standard"
 [autoload]
 
 RecoveredAssetRedirect="*res://scripts/recovered_asset_redirect.gd"
+XRSimulator="*res://addons/xr-simulator/XRSimulator.tscn"
 
 [display]
 

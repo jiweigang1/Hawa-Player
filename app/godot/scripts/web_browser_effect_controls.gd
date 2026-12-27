@@ -147,6 +147,12 @@ func _hide_controls() -> void:
 
 func observe_ray(hand: String, origin: Vector3, direction: Vector3, tracked: bool, now: int = -1) -> void:
 	if now < 0: now = Time.get_ticks_msec()
+	# 浏览器底栏使用独立的射线路径，不经过 ray_menu.update_pointer，需在这里接入调光拖动。
+	if _dimming_hand == hand:
+		if not tracked or not _dimming_open: _finish_dimming_drag()
+		else:
+			var dimming_point: Variant = project_pointer(origin,direction,Transform3D.IDENTITY,false)
+			if dimming_point != null: _set_dimming_at(float(dimming_point.y))
 	var near := false
 	var below_screen := false
 	var cinema: bool = host and host.on_screen()
@@ -181,6 +187,7 @@ func observe_ray(hand: String, origin: Vector3, direction: Vector3, tracked: boo
 		hit.point = to_local(host.to_global(hit.point))
 	_update_app_actions(hand, hit, tracked)
 	_hover[hand]=int(hit.get("target", NONE))
+	_sync_dimming_rail()
 	_update_highlights()
 
 func reveal_bounds() -> Rect2:
@@ -380,7 +387,7 @@ func _activate(target: int) -> void:
 		if not boosted and host.depth.strength>1.0: host._depth_changed("strength",100.0)
 		refresh()
 
-func has_pointer_capture() -> bool: return footer_captured() or not capture_hand.is_empty()
+func has_pointer_capture() -> bool: return footer_captured() or not capture_hand.is_empty() or not _dimming_hand.is_empty()
 func drag_pointer(hand: String, origin: Vector3, direction: Vector3, tracked: bool) -> void:
 	_tilt_fields.update(hand, origin, direction, tracked)
 	if capture_hand != hand: return
@@ -415,5 +422,6 @@ func release_pointer(hand: String, origin: Vector3, direction: Vector3, tracked:
 func cancel_pointer(hand: String) -> void:
 	app_actions.cancel_hand(hand)
 	_tilt_fields.cancel(hand)
+	if _dimming_hand == hand: _dimming_hand = ""
 	near_hands.erase(hand); _hover.erase(hand)
 	if capture_hand == hand: finish_drag()
