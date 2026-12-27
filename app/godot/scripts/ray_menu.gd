@@ -55,7 +55,7 @@ const VIEW_TILT := -1025 # The next target belongs to the reset button.
 const ADJUST_DIMMING := -1026
 ## Transparent hit area of the dimming rail that pops up above the dimming button.
 const ADJUST_DIMMING_RAIL := -1027
-const DIMMING_RAIL_SIZE := Vector2(0.09, 0.26)
+const DIMMING_RAIL_SIZE := Vector2(0.09, 0.22)
 var _dimming_open := false
 var _dimming_hover_since := -1
 var _dimming_left_at := -1
@@ -816,14 +816,15 @@ func _draw_dimming_rail(anchor: Vector2) -> void:
 	# 视觉节点全部作为命中按钮的子节点：局部重绘释放按钮时级联释放它们，不会叠加出多个滑球，关闭时也随按钮一起消失。
 	var host: Node3D = rail_button.node
 	var half_h := DIMMING_RAIL_SIZE.y * 0.5
-	var panel := _quad(Vector2(DIMMING_RAIL_SIZE.x + 0.024, DIMMING_RAIL_SIZE.y + 0.052), Vector3(0, -0.008, 0.018), Color(PANEL, 1.0), 10)
+	var panel := _quad(Vector2(DIMMING_RAIL_SIZE.x + 0.024, DIMMING_RAIL_SIZE.y + 0.078), Vector3(0, -0.03, 0.026), Color(PANEL, 1.0), 10)
 	host.add_child(panel)
-	_dimming_label = _label("%d%%" % roundi(_dimming_preview * 100.0), Vector3(0, half_h + 0.014, 0.032), 16, host)
-	var track := _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, -0.01, 0.022), UiTheme.color("track"), 14)
+	# 百分比标签放在轨道下方（靠近按钮一侧），与最低档旋钮留间隙，避免标签贴边或顶上滑条上方 UI。
+	_dimming_label = _label("%d%%" % roundi(_dimming_preview * 100.0), Vector3(0, -half_h - 0.044, 0.036), 16, host)
+	var track := _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, -0.01, 0.028), UiTheme.color("track"), 14)
 	host.add_child(track)
-	_dimming_fill = _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, 0, 0.031), ACCENT, 15)
+	_dimming_fill = _quad(Vector2(0.012, DIMMING_RAIL_SIZE.y), Vector3(0, 0, 0.035), ACCENT, 15)
 	host.add_child(_dimming_fill)
-	_dimming_knob = _quad(Vector2.ONE * 0.028, Vector3(0, 0, 0.032), UiTheme.color("knob"), 17)
+	_dimming_knob = _quad(Vector2.ONE * 0.028, Vector3(0, 0, 0.036), UiTheme.color("knob"), 17)
 	host.add_child(_dimming_knob)
 	_style_slider_marker(_dimming_knob)
 	_refresh_dimming_rail()
