@@ -722,88 +722,116 @@ Godot 侧错误文案（`app/godot/scripts/playback_errors.gd:74-75`）含义：
 
 ---
 
-### 14.4 总体架构与配置来源设计
+### 14.4 总体架构与模式判定：首次自动识别，后续按上次选择
+
+**设计目标（面向普通用户）**：普通用户不需要创建 JSON 文件、不需要进特定目录放配置文件、也不需要敲任何 `adb` 命令。用户拿到改装片直接点开播放即可；若首次自动识别有偏差，用户在菜单里手动切换一次类型，播放器会记住这次选择，下次打开同一文件直接按上次选择播放。
 
 #### 14.4.1 架构：只新增一条 VR180 渲染支路，360° 原路零改动
 
-```text
-                        .osv 双轨文件（改装机拍出）
-                                  │
-              ┌───────────────────┴────────────────────┐
-              │  打开前判定是否为“改装 VR180 片源”     │
-              │  依据（优先级从高到低）：               │
-              │  a) setprop debug.vrpp.osv.vr180 = 1/0  │
-              │  b) 文件同名 sidecar：xxx.vr180.json    │
-              │     或目录配置：osv_vr180_profile.json  │
-              │  c) 全局设置开关：osvVr180Mode          │
-              └───────────────────┬────────────────────┘
-                                  │
-        ┌─────────────────────────┼─────────────────────────┐
-        │ 否（普通 .osv）         │                         │ 是（改装 VR180）
-        ▼                         │                         ▼
- 现有 360° OpenFilm               │              同一个 Film 接口，
- （零改动）                       │              内部 mode = Vr180Stereo
-                                  │                         │
-                                  │   共用：MPV 第一路解码 + SecondLens 第二路
-                                  │        硬解 + match(pts) 帧配对 + seek/hint
-                                  │        + 网络饥饿暂停（全部零改动）
-                                  │                         │
-                                  │                         ▼
-                                  │              Vr180Renderer（独立 GLSL 程序）
-                                  │              · 左半像素只算 R_L 投影采左流图
-                                  │              · 右半像素只算 R_R 投影采右流图
-                                  │              · 不查 SeamTable、不跨镜头采样
-                                  │              · view = Identity（不套 live.view）
-                                  │                         │
-                                  │                         ▼
-                                  │        输出 W × W/2 的 SBS 半等距柱状纹理
-                                  │        （左 [0,W/2) 是左眼，右 [W/2,W) 是右眼）
-                                  │                         │
-                                  │              Godot 识别 insv_vr180 = true
-                                  │              geometry = HALF_EQUIRECT (1)
-                                  │              stereo_sbs = true, top_bottom = false
-                                  ▼                         ▼
-                        原装 360° 球面显示        左右眼各自 180° 立体 VR180 显示
-```
+~~~text
+                        .osv 双轨文件
+                              │
+        ┌─────────────────────┴─────────────────────┐
+        │  Godot 查现有按文件模式记忆 mode_memory   │
+        │  （以文件 local_uri 为键，播放器已有机制） │
+        └─────────────────────┬─────────────────────┘
+                              │
+        ┌─────────────────────┴─────────────────────┐
+        │ A. mode_memory 有该文件历史记录？         │
+        └──────┬─────────────────────────┬──────────┘
+             有（非首次打开）              无（首次打开该文件）
+               │                             │
+               ▼                             ▼
+   按上次记录的几何推出模式：         原生执行“首次自动识别”（只跑一次）：
+   HALF_EQUIRECT → "vr180"             ① djmd 标定外参光轴夹角判别
+   其它显式记忆   → "vr360"             ② 不够明确则解两路首帧做重叠相关性
+               │                       ③ 低置信度保守回退 vr360（保护原片）
+               │                             │
+               └─────────────┬───────────────┘
+                             ▼
+          把模式（"vr180" / "vr360"）经 open 参数传给 openInsv
+          原生 Film 在 open 时固定按该模式拼接输出：
+          · vr180：画 VR180 SBS（左半左眼、右半右眼，2:1 纹理）
+          · vr360：走原有 360° Stitcher（完全不改）
+          并将实际所用模式回传 Godot（media.format.insv_vr180）
+                             │
+                             ▼
+          Godot 按该模式配对默认显示几何并写入 mode_memory：
+          · vr180 → HALF_EQUIRECT + stereo_sbs=true（180° + SBS）
+          · vr360 → EQUIRECT_360  + mono（原 360° 默认）
+                             │
+                             ▼
+   播放后用户手动用“Video mode”改类型 → 更新 mode_memory，
+   若导致目标模式与当前原生拼接不一致 → 用现有 _reopen_at 按新记忆重开，
+   立即生效且下次打开直接命中“上次选择”，不再重复识别。
+~~~
 
-对 C++ 外部（`mpv_source.cpp`、`LayerCopy.kt`）来说，它始终只是调 `Film::draw(first_buffer, pts_us, ...)`。因此 MPV 与合成层拷贝线程的解码帧交接代码**全部原样复用**。
+**设计要点**：
+- 原生 `Film` 在 `open` 创建时模式就定死了（`Vr180Stereo` 或 `Sphere360`），会话内不切换拼接算法。同一文件下次以什么模式打开，由 Godot 已有的 `mode_memory` 记录决定；`mode_memory` 没有记录才触发一次自动识别。
+- 共用底层：MPV 第一路解码 + `SecondLens` 第二路硬解 + `match(pts)` 帧配对 + seek `hint` + 网络饥饿暂停**完全复用**。
+- 不依赖用户手动创建任何标记文件，也不依赖全局一刀切开关（避免同目录改装片与普通 360° 原片互相误伤）。
 
-#### 14.4.2 怎么区分“改装 VR180 片”与“普通 360° `.osv` 片”？
+#### 14.4.2 “首次自动识别 + 后续按上次选择”的完整判定规则
 
-改装后相机文件名仍是 `CAM_20261228_xxxx_D.OSV`（和普通 360° 一样），不能只靠后缀区分。用三层配置来源（打开片源时确定一次）：
+##### A. 后续打开（`mode_memory` 有记录）：直接用上次选择，跳过识别
 
-1. **开发调试层（`setprop`，改参数不用重编译）**：  
-   `adb shell setprop debug.vrpp.osv.vr180 1` 强制开启、`0` 强制关闭、空字符串恢复默认。调试期外参也可通过 `setprop` 覆盖，戴头显调一下看一次效果。
-2. **文件/目录级 sidecar 配置（推荐正式使用）**：  
-   在 `.osv` 同目录放 JSON：
-   - 文件级：与视频同名不同扩展名，如 `CAM_..._0001_D.vr180.json`；
-   - 目录级：同目录下 `osv_vr180_profile.json`（适合放在专门存放改装片的文件夹根目录，优先级低于文件级）。  
-   **只要存在任一 sidecar 且 `enabled` 不为 false，该文件自动按 VR180 播放**。改装片放专用文件夹，普通 360° 放别的文件夹，彻底互不干扰。
-3. **全局设置开关（兜底）**：  
-   设置页加开关“改装 OSV VR180 模式”（默认关闭），开启后所有 DJI 双轨 `.osv` 默认按全局保存的一份 VR180 配置播放。
+播放器已有按文件记忆显示模式的机制（`mpv_video_display.gd:4245 _remember_mode()`，键为文件 `local_uri`，保存 `{geometry, stereo_sbs, ...}`）。本方案把它的作用从“只记显示”延伸为“同时决定下次原生按什么模式拼接”：
 
-**实现位置**：sidecar 文件读取放在 **Kotlin `openInsv` 之前**（用 `java.io.File` 或 SAF `DocumentFile` + `ContentResolver` 读文本最方便，避免 Android 11+ 存储权限/SAF 路径直接给 C++ `open()` 失败的问题），读成 JSON 字符串通过 JNI 新增参数 `configJson` 传给 `InsvNative.open`，C++ 只在内存里解析。
+1. **Godot 发起 `open_local` 时**：查 `mode_memory` 是否已有该 `local_uri` 的记忆。若有，把对应的初始模式字符串（`"vr180"` 或 `"vr360"`）作为可选参数传给插件打开接口（`open_mpv_video` → `MpvVideoBridge` → `InsvNative.open` 新增可选参数 `initialMode`）。  
+   - 映射规则：记忆的 `geometry == Geometry.Geometry.HALF_EQUIRECT` → `"vr180"`；显式存在的其它 `geometry` 记录 → `"vr360"`。  
+   - 为保证传参在 `openInsv` 之前拿到，Godot 在调插件 `open_mpv_video` 前把该值放进打开参数字典即可（不需要 Kotlin 去读 Godot 的配置文件）。
+2. **Kotlin `openInsv` / 原生 `open_film`**：  
+   - 收到非空的 `initialMode`（`"vr180"` 或 `"vr360"`）→ **直接按指定模式 `open` `Film`**，不再做首帧相似度判别，打开速度和普通片一致，结果与上次选择 100% 一致。
+   - `open` 返回 JSON 里带上实际模式 `"vr180": true/false`；Godot 据此设置默认 `geometry` 与 `stereo_sbs`，避免显示层和拼接层错位。
+
+##### B. 首次打开（`mode_memory` 无记录）：原生自动识别一次
+
+首次打开时 `initialMode` 为空。原生在 `openInsv` 阶段（拿到标定后、出首帧前/首帧时刻）按以下顺序自动判定：
+
+1. **第 1 步：标定外参光轴夹角（0 额外解码开销，毫秒级）**  
+   用宽松的 `allow_parallel = true` 解析 `djmd` 首包（若有 `place` 字段 28 四元数），计算两颗镜头光轴夹角对应的 `between.m[8]`：
+   - 若 `m[8] > 0.5`（两光轴夹角 < 60°，明显同向）：**直接判为 `vr180`**（原装背靠背绝不满足）。即使两颗镜头有 10°~20° 内八或 15° 俯仰也能可靠命中。
+   - 若 `place` 缺失、无效或 `m[8] <= 0.5`（含固件未重标定导致 `place` 仍是背靠背的情形 A）→ 进入第 2 步。
+
+2. **第 2 步：双路首帧“正前方向重叠相关性”检测（处理情形 A：固件 `place` 仍是背靠背残留）**  
+   - **物理依据**：平行朝前的两颗镜头，各自画幅中心区域（以正前方为中心 ±20°）看到的是**同一个场景**，只差几厘米的基线视差；背靠背的两颗镜头，各自画幅中心看到的是**相差 180° 的两个完全不同方向**。
+   - **实现方法（轻量、不阻塞主线程）**：  
+     a) 两路解码器在首帧出图时本来就各解出了一个 `AHardwareBuffer`（不需要为识别额外解码文件其它位置）。在 `Film` 自己的 EGL 上下文里，用一个微型离屏 shader 把两路首帧各投影到一张 **24×24 的 `RGBA8` 小纹理**（shader 直接用该镜头的内参多项式，从**以镜头局部正前方为中心 ±20°** 均匀采 24×24 个亮度值；**这里不乘固件 `place` 的 turn，只用内参朝正前方采样**）。  
+     b) 用 PBO + `glReadPixels` 读回这 2×576 个亮度值（不到 3 KB 数据，回读耗时 < 1 ms）。  
+     c) 为容忍左右镜头模组物理安装的微小横滚/旋转差，把右镜头 24×24 网格分别旋转 **0° / 90° / 180° / 270°**，并在 **±2 格位移**范围内平移搜索，取其中最大的 **Pearson 相关系数 `ρ_max`**（约 5 万次浮点乘加，CPU 耗时 < 1 ms）。  
+     d) **防纯色/黑场误判规则**：若左或右网格的像素标准差 `< 4.0/255`（例如正对纯白墙面、全黑镜头盖），不采信相似度，直接回退 `vr360`。
+3. **第 3 步：阈值与保守回退**  
+   - `ρ_max >= 0.80` → 判为 **`vr180`**；
+   - `ρ_max <= 0.50` → 判为 **`vr360`**；
+   - 中间模糊区间（`0.50 < ρ_max < 0.80`）或识别过程超时（例如总预算 300 ms 内未完成）→ **一律保守判为 `vr360`**（保护普通原装 360° 原片绝不被错误拼成 VR180）。
+   - 阈值 `0.80 / 0.50` 定义在 C++ 常量中，后续实测样片积累分布后可微调。开发者如需临时强制测试某模式，可用 `adb setprop debug.vrpp.osv.vr180 1/0`（仅作开发调试旁路，普通用户流程完全不涉及）。
+
+##### C. 识别结果落地与记忆闭环
+
+- 原生 `open` 完成后，返回 JSON 中的 `vr180` 与 Kotlin `film` 状态一起上报到 Godot `media.format.insv_vr180`。
+- Godot 在设置默认布局处（`mpv_video_display.gd:3887`）**按实际原生模式设置**，而不是凭文件名猜：
+  - `insv_vr180 == true` → `_layout_pending = {"geometry": HALF_EQUIRECT, "stereo": true}`（`stereo_sbs` 自动为 true）；
+  - `insv_vr180 == false` → 保持现有 `EQUIRECT_360` + 单目。  
+  由于布局在首帧显示前（`_waiting_first` 阶段）就已确定，用户第一眼看到的就是正确画面，不会闪现错误布局。
+- 紧接着调用现有的 `_remember_mode()`，把这次模式（`geometry` 等）写入 `mode_memory`。**至此该文件从“首次自动识别”正式转入“后续按上次选择”**——下次打开直接走 A 流程，又快又稳定。
 
 ---
 
-#### 14.4.3 直接复用现有“Video mode”类型切换做显示纠错（无需原生双模式热切换）
+#### 14.4.3 手动切换、识别纠错与现有类型切换的配合
 
-> 经与用户确认并核实代码：现有类型切换（菜单“Video mode”里的 `360°` / `180°` / `平面` 与 `mono/SBS`）本来就是纯显示端“贴图解读方式开关”——普通 VR180 MP4 误点成“360°”同样会错误显示，用户切回“180° + SBS”立即恢复正常。改装机两颗镜头物理上都朝前，素材本来就只有 VR180 一种正确几何，因此原生 `Film` 不需要同时提供 360°/VR180 两种可热切换拼接模式，直接按 VR180 固定输出即可。
+普通用户唯一可能用到的操作就是菜单里现有的“Video mode”按钮，不需要理解任何配置概念：
 
-**已核实的现有机制**（`player_menu.gd:3028 _draw_modes`、`mpv_video_display.gd`）：
+1. **手动切换如何与记忆闭环（纠错场景）**：  
+   如果首次自动识别判错了（或用户就是想换一种方式看），用户在菜单里点 `180°` 或 `360°`：
+   - `set_projection(...)`（`mpv_video_display.gd:3604`）会更新 `geometry`、调用 `_remember_mode()` 把新选择写入 `mode_memory`，然后调 `_request_revision()`。
+   - **关键一行判断**（加在 `set_projection` 末尾或处理 `insv` 布局处）：当 `bool(media.format.get("insv", false))` 为真时，计算目标模式 `want_vr180 = (geometry == Geometry.Geometry.HALF_EQUIRECT)`；若 `want_vr180 != bool(media.format.get("insv_vr180", false))`（即用户选的目标几何和当前原生拼接模式不一致），调用**现有的** `_reopen_at(-1, true, "insv_mode_switch")`（`mpv_video_display.gd:8443`，自带保留当前播放位置、倍速、视角重新打开当前文件的逻辑）重开一次。
+   - 重开时走 A 流程（`mode_memory` 刚存下了新选择）→ 原生 `Film` 按新选择拼接、Godot 按新选择显示，画面立即正确；**下次打开该文件也直接按这个新选择播放**。
+   - **好处**：不需要加任何 `set_vr180` 原生热切换 JNI、不需要在 `main.gd` 里手动拦截按钮，完全通过 `mode_memory` + 现有 `_reopen_at` 一个回路闭环。
+2. **同一模式下的其它菜单调整仍然即时生效（不重开）**：  
+   只改 `stereo_sbs`（如 `mono` 与 `SBS` 切换）而不改 `geometry` 时，走原生的 `revise()`（`MpvVideoBridge.kt:1160`）**不重开文件**、带 `mode_transition` 平滑过渡；若 `geometry` 切换到了与当前原生拼接模式不匹配的目标（如 `vr180` 下点 `360°` 切到 `vr360`），则触发上面的 `_reopen_at` 真正切成对应拼接并写入记忆。
+3. **MR 透视开启时的现有守卫（保留或按需放开）**：  
+   `set_projection` 在 `vr_passthrough.active()`（`:3605`）时会直接 return。首次打开的默认配对在布局初始化里完成，不受该守卫影响；若开着 MR 透视想手动切 `180°/360°` 没反应，属播放器现有透视模式保护行为（普通 VR180 视频也如此）。如需让改装片在透视下也能切，把 `:3605` 守卫对 `osv_vr180` 或所有 `insv` 放开即可。
 
-1. **切换不重开文件、不改原生拼接内容**：点击投影图标触发 `main.gd:8821` → `video.set_projection(...)`（`:3604`），或排布按钮 → `set_stereo_layout(...)`（`:3479`）。它们只改 `geometry`、`stereo_sbs`、`top_bottom` 并通过 `_request_revision()` 调 `platform.revise_mpv_video`（`:1890` → `QuestPlayerPlugin.kt:1413` → `MpvVideoBridge.revise` `:1160-1194`），最后由 `_apply_geometry()`（`:5840` 更新材质 `stereo_sbs` uniform 等）改 shader 参数。`MpvVideoBridge.revise` **复用同一个 `host` 与 `host.handle`**，不销毁 `Film`、不重启 `SecondLens`，保留进度/音轨/倍速并带 `mode_transition` 过渡。用户切错类型后再切回“`180°` + `SBS`”立即恢复正常。
-2. **自动记忆按文件生效**：`set_projection` / `set_stereo_layout` 都会调 `_remember_mode()`（`:4245`），把 `{geometry, stereo_sbs, swap_eyes, ...}` 按 `local_uri` 存入 `mode_memory`。用户切回正确模式后，下次再打开该文件会自动恢复。
-3. **只需保证首次打开默认配对正确**：打开改装片时原生固定画 VR180 SBS，Godot 侧需在 `:3887`（`insv` 默认几何初始化处）配合 `media.format` 中的 VR180 标志（如 `insv_vr180: true`）把默认布局初始化为：
-   ```gdscript
-   _layout_pending = {"geometry": Geometry.Geometry.HALF_EQUIRECT, "stereo": true}
-   ```
-   （`HALF_EQUIRECT` 在 `:1287` 默认即让 `stereo_sbs` 为 `true`；同时 `:3887` 的原 360° 分支跳过 `insv_vr180`）。这样用户首次打开第一眼就是正确的双目 VR180，无需手动点。
-4. **两个现有护栏行为（接受或按需微调）**：
-   - MR 透视开启时 `set_projection`（`:3605`）与 `set_stereo_layout`（`:3480`）里的 `vr_passthrough.active()` / `is_spatial_video()` 守卫会直接拦截切换（仅“180°/360°”的 `set_projection` 拦截透视，`set_stereo_layout` 只拦 `is_spatial_video()`）。因此**打开片源时就要把默认几何配对好（不受手动切换限制）**；若用户开着 MR 透视想手动切类型，需先关透视再切（或视需求对 `osv_vr180` 放开 `:3605` 的 `vr_passthrough.active()` 拦截）。
-   - 用户误把 `stereo_sbs` 切成 `mono` 或把 `geometry` 切成 `EQUIRECT_360` 时，画面会像普通 VR180 视频一样显示错误，切回“`180°` + `SBS`”即可，不做强制锁定。
-
-**此简化砍掉的改动**：不再给 `Film` 加 `set_vr180(bool)` 热切换、不再需要 `SeamWorker` 双模式常驻、不再加 `set_mpv_insv_vr180` JNI、不再改 `main.gd:8821` 拦截菜单按钮。原生 `Film` 只在 `openInsv` 创建时按配置决定是否为 VR180 模式，模式在会话内固定。
 ### 14.5 投影数学与 GPU 着色器方案
 
 #### 14.5.1 播放器现有的 VR180 纹理约定（已核实代码）
@@ -1015,46 +1043,31 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
    - **强烈建议做一个实时滑条接口**（见 14.10 阶段 2）：在 `Vr180Renderer` 暴露 `set_turn(turn_left, turn_right)`，每次 `draw` 用最新矩阵。这样你在头显里戴着不用摘下来，直接拖菜单滑条看着地平线 1 分钟调平！
 3. **第 3 步：调汇聚（舒适度与立体感强度）**
    - 平行光轴 `convergence=0` 时无穷远物体零视差、近处凸出。若你的拍摄主体总在 1.5~2 米近处且觉得太“浮出”，微调 `convergence_deg`（每次 ±0.1°~0.3°）把主体收进舒适深度范围。
-   - 调好的数值写进目录级 `osv_vr180_profile.json` 永久生效。
+   - 调好的数值通过设置页微调滑条保存到应用私有参数档案中，下次播放自动加载，无需用户手动建文件。
    - **额外福利**：本方案阶段一走眼缓冲纹理路径，播放器**原生自带的 `VR180 alignment` 菜单**（基于 `stereo_offset` 对左右眼整体 UV 微调）**可以直接用**，可作为微调补充。
 
-#### 14.7.3 Sidecar JSON 配置 Schema 示例
+#### 14.7.3 内部外参参数结构（存于应用私有存储，用户无需接触）
 
-文件名示例：`osv_vr180_profile.json`（目录级）或 `CAM_..._D.vr180.json`（文件级）：
+外参欧拉角、微调量等参数**不需要用户手动建 JSON 放到视频目录**。播放器在应用私有配置目录中保存一份“改装镜头组参数档案”（默认内置一套零角度初值，用户在设置页的微调滑条保存后写回私有配置；极个别标定槽位异常时才需要开发者改代码常量）。
 
-```json
+内部序列化 JSON 结构（仅供代码读写，无需用户手工编辑）：
+
+~~~json
 {
   "version": 1,
-  "enabled": true,
-  "swap_eyes": false,
   "output_width": 5120,
+  "fov_deg": 180.0,
   "convergence_deg": 0.0,
   "vertical_offset_deg": 0.0,
   "use_file_place": false,
-  "left": {
-    "install_yaw": 0.0,
-    "install_pitch": 0.0,
-    "install_roll": 0.0
-  },
-  "right": {
-    "install_yaw": 0.0,
-    "install_pitch": 0.0,
-    "install_roll": 0.0
-  },
-  "optional_slot_override": {
-    "left_path": [],
-    "right_path": []
-  }
+  "left":  { "install_yaw": 0.0, "install_pitch": 0.0, "install_roll": 0.0 },
+  "right": { "install_yaw": 0.0, "install_pitch": 0.0, "install_roll": 0.0 }
 }
-```
+~~~
 
-字段说明：
-- `swap_eyes`：物理左右眼与视频流的对应交换（见 14.8 节“内参与帧绑定表”规则）。Godot 侧的 `swap_eyes` 保持 `false` 不动，**只在一处交换**，避免双重交换抵消。
-- `output_width`：SBS 总宽（高自动为一半），建议 `5120`（单眼 `2560×2560`）或 `4096`（单眼 `2048×2048`，省 GPU）；向下按 8 对齐，且不超过上限。
-- `use_file_place`：默认 `false`（用 `left/right` 欧拉角构造 `R_turn`）。若探查发现固件 `place` 已经是准确的平行安装姿态，可设 `true` 直接用解析出的 `turn` 再叠 `convergence_deg`。
-- `optional_slot_override`：正常留空数组即可；只有附录脚本查出 B2 槽位变化时填入 `[2, 6, ...]` 字段号数组。
-
----
+说明：
+- 文件是 `vr180` 还是 `vr360` **不由这个档案决定**，而是完全由 14.4.2 的“记忆优先、首次自动识别”决定。这个档案只负责提供 `vr180` 模式投影时用的外参矩阵与输出尺寸。
+- 左右眼交换可复用 Godot 现有的 `swap_eyes` 设置项（在 VR180 模式下生效）或在原生档案中二选一维护，避免双重交换。
 
 ### 14.8 逐文件代码改动清单（精确到函数与落点）
 
@@ -1107,9 +1120,9 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
 
 1. **`InsvPreflight.kt`**：
    - 错误映射 `failure`（`:36`）保持不变（VR180 标定/轨道失败自然落到 `osv_unsupported`）。
-   - `outputWidth`（`:98`）上限在 VR180 阶段一传 `layer = false` → 自动封顶 `maxEyeBufferWidth = 5120`（单眼 `2560`）。若 sidecar 指定了 `output_width`，取 `minOf(intrinsicWidth, sidecarWidth)` 再交给 `outputWidth`。
+   - `outputWidth`（`:98`）上限在 VR180 阶段一传 `layer = false` → 自动封顶 `maxEyeBufferWidth = 5120`（单眼 `2560`）。若私有参数档案里指定了 `output_width`，取 `minOf(intrinsicWidth, profileWidth)` 再交给 `outputWidth`。
 2. **`MpvVideoBridge.kt`**：
-   - `openInsv`（`:527`）内：按 14.4.2 三层优先级组装 `configJson`（本地路径 `File` 读 sidecar；SAF 用 `DocumentFile` + `contentResolver.openInputStream`；读不到不报错退回下一优先级）。把 `configJson` 传给 `InsvNative.open`；从返回 JSON 解析 `val vr180 = obj.optBoolean("vr180", false)` 保存到当前 film 状态对象上。
+   - `openInsv`（`:527`）内：接收打开参数透传下来的 `initialMode`（对应 14.4.2 A 的记忆模式）。非空则直接按该模式打开；为空（首次）则执行 14.4.2 B 的自动识别（必要时复用首帧 `AHardwareBuffer` 做重叠相似度判别），再把最终模式与私有参数档案里的外参一起编码为 `configJson` 传给 `InsvNative.open`。从返回 JSON 解析 `val vr180 = obj.optBoolean("vr180", false)` 保存到当前 film 状态对象上。
    - **阶段一强制非 LAYER**：在构造/读取 `layerRequested` 处加上 `&& !vr180`（参考 `:997` 附近），确保 VR180 走眼缓冲 Surface（尺寸 `insvWidth × insvWidth/2`，`:932` 公式无需改）。
    - **透传标志给 Godot**：在 `:2113` 和 `:2356` 两处构造 `source` JSON 的地方（现有 `source.put("insv", true)...`）各加 `.put("insv_vr180", film.vr180)`。
 
@@ -1128,7 +1141,7 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
    - **LAYER 拦截保险**：在请求/检查 `supports_surface`（如 `:6313` 附近）或 `layerRequested` 决策处，若 `media.format.get("insv_vr180", false)` 为真强制走非 LAYER 路径。
    - `insta360_recording()`（`:6622`）仍因 `insv=true` 返回 true（自动禁用不兼容的 Alpha 抠图图层，合理，保留）。
 2. **`app/godot/scripts/media_naming.gd`**：
-   - `from_name`（`:45`）把 `.osv` 猜成 `EQUIRECT_360` 只是开文件前的初始值。为了避免打开初期先按 360° 布局渲染一帧再跳变，可在插件层暴露一个轻量方法 `QuestPlayerPlugin.is_osv_vr180(path)`（内部走与 Kotlin 一致的 sidecar/开关快速判断，几微秒），`media_naming.gd` 检测到为 true 时直接把初始 `geometry` 设为 `HALF_EQUIRECT`、`stereo = true`。
+   - `from_name`（`:45`）对 `.osv` 预设的初始值可以保守保持原样，因为真正布局在首帧渲染前才落定：原生 `open` 返回后 `media.format` 带上真实的 `insv_vr180`，由 `:3887` 在首帧出图前一次性设置正确的 `geometry` 与 `stereo_sbs`，不会先按错误布局闪一帧。
 3. **`app/godot/scripts/video_layout_match.gd:79` 与 `media_facts.gd:145` / `media_info_page.gd:201`**：
    - `video_layout_match.gd:79` 中判断 `format.get("insv", false)` 的地方加上 `and not format.get("insv_vr180", false)`，避免把历史 360° 全景布局参数套到 VR180 上。
    - 分辨率详情显示处对 `insv_vr180` 显示单眼尺寸（`source_width / 2` × `source_height`，如 `2560×2560（单眼）`）。
@@ -1160,7 +1173,7 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
 - 把副本改名为 `lens_test.mp4` 在播放器普通播放，遮一颗镜头确认**流 0 是左还是右**，决定 `swap_eyes` 初值。
 
 #### 阶段 1：最小可用 VR180 原型（眼缓冲路径）
-实现 14.8 节 A + B + C + D。先用 `setprop debug.vrpp.osv.vr180 1` 加本地 JSON 配置测试。
+实现 14.8 节 A + B + C + D 以及 14.4.2 的“记忆优先 + 首次自动识别”。先用几段改装样片和普通原装 360° 样片实测首次自动识别准确率与首帧判别阈值。
 
 **验收清单（逐项打勾）**：
 1. **基本形态**：头显中看到的是正前方的 VR180 立体世界，不是单目 360° 球，也不是正方形鱼眼；上下方向正确。
@@ -1169,13 +1182,13 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
 4. **边缘无异常黑弧/内参错位**：左右转动头部到 ±60°~80° 视野边缘，画面平滑过渡；若画幅内出现圆弧黑角，说明外参角度偏离过大或镜头实际有效视场小于设定 FOV，调小外参偏移或检查内参 `shown` 值。
 5. **Seek / 暂停 / 倍速 / 循环**：连续 seek 20 次、暂停恢复 10 次，确认两眼画面始终同步跳转，无长时间一只眼卡旧帧。
 6. **原装 360° 零回归**：
-   - 不带 sidecar、不开开关时，普通 `.osv` / `.insv` 依然走 360° 拼接（`EQUIRECT_360` + 单目），接缝校正与增稳开关正常。
+普通原装背靠背 `.osv` / `.insv` 首次打开自动识别必须判为 `vr360`，行为与改动前完全一致（360° 拼接、`EQUIRECT_360` 单目、接缝校正与增稳开关正常）；第二次打开命中记忆同样保持 `vr360`。
    - 现有单元测试 `InsvPreflightTest.kt` 与原生 `insv` host 测试全部通过（注意若给 `InsvNative.open` 加了默认参数，确认 `InsvPreflightTest` 等 mock/测试编译不受影响）。
 
 #### 阶段 2：实时调参 UI 与配置固化（强烈推荐，大幅改善改装体验）
 - 在设置/播放菜单加“改装 VR180 标定”面板：滑条实时调 `vertical_offset_deg`、`convergence_deg`、`left/right install_yaw/pitch/roll`（步长 `0.05°`）与 `swap_eyes` 开关。
 - 原生侧只需 `Vr180Renderer` 每次 `draw` 读取一组原子更新的 `turn_left / turn_right`（`std::mutex` 保护的小矩阵即可），拖滑条时无需重新打开文件、不中断播放，戴头显 1 分钟即可把外参调准。
-- 提供“保存到当前目录 `osv_vr180_profile.json`”按钮（本地路径直接写文件），下次打开该目录任何改装原片自动加载。
+- 把调好的外参写入应用私有参数档案（或设置页微调滑条实时生效并自动保存）；按文件模式记忆 `mode_memory` 自动生效，用户下次打开该改装片直接按上次选择播放。
 
 #### 阶段 3（可选）：LAYER 双眼直投与微幅共享防抖
 - 按 14.9 阶段二打通 LAYER 双眼 `subImage` 合成层，提升清晰度到单眼 4K。
@@ -1188,11 +1201,11 @@ python inspect_osv.py CAM_XXXXXXXX.OSV
 | 风险 | 后果 | 对策 |
 | --- | --- | --- |
 | 改装机只能录单视频流或录不出完整 MP4 索引 | 原生层打不开双轨 | 阶段 0 先用脚本验证。单流改装需先解决录制端；MP4 `moov` 未写完的断电文件需先修复索引 |
-| 改装后内参 `cx/cy` 或焦距超出 `parse_osv` 校验容差 | 误报 `calibration` | VR180 `allow_parallel` 下放宽光心容差至 `side/4`；预留 sidecar 手动内参覆盖扩展字段 |
+| 改装后内参 `cx/cy` 或焦距超出 `parse_osv` 校验容差 | 误报 `calibration` | VR180 `allow_parallel` 下放宽光心容差至 `side/4`；预留私有参数档案的内参覆盖字段 |
 | 左右眼残余垂直视差 / 左右颠倒 | 眩晕或凹凸感反了 | 实时滑条（`vertical_offset_deg`）+ `swap_eyes` 开关；拍摄时固定相机姿态正立 |
 | 两颗镜头自动曝光独立跳动 | 左右眼一亮一暗眼疲劳 | 拍摄端锁 M 档与固定白平衡（最有效）；后续可加全局单标量亮度补偿 |
 | 内八角度过大（如 > 15°）导致特定距离梯形形变 | 近处墙面略显梯形，但垂直视差仍为零 | 平行投影下纯 yaw 不产生垂直视差，靠 `convergence_deg` 调整零视差面即可满足绝大多数改装；极特殊大内八再考虑加眼位偏移模型 |
-| 改装文件与普通 360° `.osv` 混在同一目录被全局开关误伤 | 普通 360° 原片被按 VR180 播放 | 默认关闭全局开关，优先使用**目录级 `osv_vr180_profile.json`** 隔离改装片库 |
+| 极端首帧画面（如正对镜子、对称墙面）导致首次自动识别偶发误判 | 首次按了非预期的 VR180/360 模式打开 | 低方差/低置信度一律回退 `vr360`；误判时用户在菜单手动点一次 `180°` 或 `360°` 即可按新选择重开，并写入 `mode_memory` 永久纠正该文件后续播放 |
 
 ---
 
@@ -1533,4 +1546,4 @@ if __name__ == "__main__":
 
 **脚本使用提示**：
 - 如果你的改装固件把第一个 `djmd` sample 写得很大（例如包含多帧缓存），脚本上限只取前 `1 MiB`（与 C++ `insv_film.cpp` 读取上限一致）。
-- 如果默认字段路径不同导致 `path` 不是 `[2,6,...]` 而是其他数组，直接把脚本打印出的 `path` 数组填进 sidecar JSON 的 `optional_slot_override.left_path` / `right_path` 即可指定选用哪两个标定块。
+- 如果默认字段路径不同导致 `path` 不是 `[2,6,...]` 而是其他数组，把脚本打印出的 `path` 数组填进代码常量或私有参数档案的 `optional_slot_override` 中即可指定选用哪两个标定块（普通用户自动识别内参流程不依赖手动填此项）。
