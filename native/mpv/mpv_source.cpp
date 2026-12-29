@@ -52,6 +52,8 @@
 #include <android/data_space.h>
 #include <android/native_window_jni.h>
 #include "whisper_audio.h"
+#include "headphone_surround.h"
+#include "room_output.h"
 #include "capture_audio_layout.h"
 #include "audio_layout_state.h"
 #include "audio_output_policy.h"
@@ -154,6 +156,20 @@ char mvhevc_hardware() {
 }
 
 std::string property(mpv_handle* core, const char* key);
+
+// Whether HEVC larger than the GPU slots may play here (quest::tall_hevc_device). Debug builds:
+// adb shell setprop debug.vrpp.mpv.tall_hevc 0 turns it off, 1 lets any headset try.
+bool takes_tall_hevc() {
+#ifndef NDEBUG
+    char forced[PROP_VALUE_MAX] = {};
+    if (__system_property_get("debug.vrpp.mpv.tall_hevc", forced) > 0) return forced[0] == '1';
+#endif
+    char manufacturer[PROP_VALUE_MAX] = {}, brand[PROP_VALUE_MAX] = {}, device[PROP_VALUE_MAX] = {};
+    __system_property_get("ro.product.manufacturer", manufacturer);
+    __system_property_get("ro.product.brand", brand);
+    __system_property_get("ro.product.device", device);
+    return quest::tall_hevc_device(manufacturer, brand, device);
+}
 
 // The largest real video track of an opened file, before any decoder exists; 0x0 when unknown.
 struct MainVideoTrack { int64_t width = 0, height = 0; std::string codec; };
@@ -420,6 +436,7 @@ struct Source final {
     // P7 uses two independent codecs, never the multiview decoder. The
     // ordinary compositor surface cannot carry the second texture.
     const bool fel_device = quest::fel_supported();
+    const bool tall_device = takes_tall_hevc();
     std::atomic<bool> fel_reopen{false};
     quest::FelStream fel;
     quest::FelGpu fel_gpu;
@@ -545,6 +562,9 @@ struct Source final {
     int desired_audio_id = -1; double desired_volume = 100; bool desired_mute = false, audio_dirty = false;
     int desired_file_step = 0; bool desired_whisper = false; uint64_t whisper_request = 0; bool whisper_dirty = false; // commands_mutex
     int whisper_level = 0, file_volume_step = 0; uint64_t whisper_serial = 0; std::string whisper_error; // control thread
+    std::string desired_surround, surround_folder; bool surround_dirty = false; uint64_t surround_request = 0; // commands_mutex
+    bool surround_active = false; uint64_t surround_serial = 0; std::string surround_error, recorded_layout; // control thread
+    std::shared_ptr<quest::audio::Stage> room; // set before the control loop starts
     quest::audio::LayoutState audio_layouts; // control thread, scoped to this file
     int capture_layout_track = 0;
     std::string last_audio_route;
@@ -863,7 +883,7 @@ struct Source final {
         if (!capture_layout_track) return;
         const char* remove[] = {"af", "remove", "@thru_capture_layout", nullptr};
         mpv_command(core, remove);
-        capture_layout_track = 0;
+        capture_layout_track = 0; recorded_layout.clear();
     }
     void snapshot(mpv_handle* core) {
         const auto aid = property(core, "current-tracks/audio/id");
@@ -897,7 +917,9 @@ struct Source final {
         const auto audio_codec = property(core, "audio-codec"), ao = property(core, "current-ao");
         const auto volume = property(core, "volume"), mute = property(core, "mute");
         const auto rate = property(core, "audio-params/samplerate"), channels = property(core, "audio-params/channel-count");
-        const auto output_channels=property(core,"audio-out-params/channel-count"), output_layout=property(core,"audio-out-params/channels");
+        // A room takes every channel and leaves two for the ears.
+        const bool in_room = room && room->state().renders;
+        const auto output_channels = in_room ? std::string("2") : property(core, "audio-out-params/channel-count"), output_layout = in_room ? std::string("stereo") : property(core, "audio-out-params/channels");
         const auto avsync = property(core, "avsync"), cache_pause = insv_hold ? std::string("yes") : property(core, "paused-for-cache");
         const auto decoder_drops = property(core, "decoder-frame-drop-count");
         // Layer mode has no frame tickets: the frames MPV released to the surface, minus its drops.
@@ -941,10 +963,11 @@ struct Source final {
                         const auto filter = quest::capture::audio_layout_filter(recorded_mask, count);
                         if (!filter.empty()) {
                             if (!capture_layout_track) {
-                                const char* add[] = {"af", "add", filter.c_str(), nullptr};
+                                // Ahead of every other filter: it names the speakers the rest works on.
+                                const char* add[] = {"af", "pre", filter.c_str(), nullptr};
                                 if (mpv_command(core, add) >= 0) capture_layout_track = active;
                             }
-                            if (capture_layout_track) name = quest::capture::recorded_layout_name(recorded_mask);
+                            if (capture_layout_track) name = recorded_layout = quest::capture::recorded_layout_name(recorded_mask);
                         }
                     }
                     if (current) input_layout = name;
@@ -1074,6 +1097,9 @@ struct Source final {
             ",\"whisper_level\":" + std::to_string(whisper_level) + ",\"whisper_serial\":" + std::to_string(whisper_serial) +
             ",\"file_volume_step\":" + std::to_string(file_volume_step) +
             ",\"whisper_error\":" + quote(whisper_error) +
+            ",\"surround_available\":" + (quest::audio::HeadphoneSurround::available(recorded_layout.empty() ? decoded_layout : recorded_layout) ? "true" : "false") +
+            ",\"surround_active\":" + (surround_active ? "true" : "false") + ",\"surround_serial\":" + std::to_string(surround_serial) +
+            ",\"surround_error\":" + quote(surround_error) + ",\"surround_load\":" + std::to_string(in_room ? room->load() : 0) +
             ",\"paused_for_cache\":" + quote(cache_pause) + ",\"cache_speed\":" + quote(property(core, "cache-speed")) + ",\"decoder_frame_drop_count\":" + quote(decoder_drops) +
             ",\"estimated_frame_number\":" + quote(frame_number) + ",\"vo_frame_drop_count\":" + quote(vo_drops) +
             ",\"vo_delayed_frame_count\":" + quote(vo_delayed) + ",\"framedrop\":" + quote(property(core, "framedrop")) +
@@ -1154,6 +1180,11 @@ struct Source final {
         color_conversion_ready.store(true);
         force_redraw.store(true); wake.notify_one();
     }
+    /** Whether this film may be larger than the GPU slots hold: HEVC on the hardware of a headset measured to take it. */
+    bool tall_hevc(mpv_handle* core) const {
+        return tall_device && hardware && !hardware_remembered_abandoned && !software_layer && !iso_input && !insv &&
+            property(core, "current-tracks/video/codec") == "hevc";
+    }
     bool format(mpv_handle* core) {
         int64_t width = 0, height = 0;
         const int w = mpv_get_property(core, "video-out-params/w", MPV_FORMAT_INT64, &width);
@@ -1167,7 +1198,9 @@ struct Source final {
         if (rotation_result != MPV_ERROR_PROPERTY_UNAVAILABLE) checked(rotation_result, "MPV output rotation");
         require(rotate >= -360 && rotate <= 360, "MPV source rotation out of range");
         const int rotation = quest::frame_rotation(static_cast<int>(rotate));
-        require(quest::source_dimensions_supported(width, height), quest::kSourceDimensionsExceeded);
+        // Software decoding of a picture only the hardware can carry ends here, with the size as its reason.
+        require(quest::source_dimensions_supported(width, height, tall_hevc(core) && property(core, "hwdec-current").find("mediacodec") == 0),
+                quest::kSourceDimensionsExceeded);
         // Before publishing dimensions, select the color path for the decoded
         // transfer function, not just the Dolby profile/container label.
         if (property(core, "current-tracks/video/dolby-vision-profile") == "5")
@@ -1427,6 +1460,9 @@ struct Source final {
             }
             checked(mpv_hook_add(core, kDecoderRateHook, "on_preloaded", 0), "MPV decoder rate hook");
             capture_owner.store(quest::live::source_open(core));
+            // The output asks the room what to do with each layout, so mpv must not mix it down before.
+            if (audio && !silent && property(core, "audio-channels") == "stereo") room = quest::audio::RoomOutputs::open(capture_owner.load(), quest::audio::film_turn);
+            if (room) checked(mpv_set_property_string(core, "audio-channels", "auto"), "MPV audio channels");
             auto pgs_api = reinterpret_cast<uint32_t (*)()>(dlsym(RTLD_DEFAULT, "mpv_quest_pgs_api_version"));
             if (pgs_api && pgs_api() == QUEST_MPV_PGS_API_VERSION)
                 pgs_read = reinterpret_cast<PgsRead>(dlsym(RTLD_DEFAULT, "mpv_quest_get_pgs"));
@@ -1478,12 +1514,16 @@ struct Source final {
             quest::NetworkSeekPattern network_seeks;
             quest::SeekFrameRetry seek_retry;
             auto next_snapshot = std::chrono::steady_clock::now();
-            quest::WhisperAudio whisper([&](const std::vector<std::string>& args) {
+            const auto run_command = [&](const std::vector<std::string>& args) {
                 std::vector<const char*> command;
                 for (const auto& arg : args) command.push_back(arg.c_str());
                 command.push_back(nullptr);
                 return mpv_command(core, command.data());
-            });
+            };
+            quest::WhisperAudio whisper(run_command);
+            quest::audio::HeadphoneSurround surround(run_command);
+            surround.attach(room);
+            int64_t surround_checked = 0;
             while (!closing.load() && !render_failed.load()) {
                 control_call.enter("commands", startup_us());
                 configure_color_conversion(core);
@@ -1501,6 +1541,7 @@ struct Source final {
                 int subtitle_id = 0; uint64_t subtitle_command = 0;
                 int audio_id = -1; double volume = 100; int64_t seek = -1; int steps = 0;
                 bool set_whisper = false, requested_whisper = false; int requested_step = 0; uint64_t requested_whisper_serial = 0;
+                bool set_surround = false; std::string requested_surround, requested_ears; uint64_t requested_surround_serial = 0;
                 bool set_narration_gain = false;
                 bool set_secondary = false; int secondary_id = 0; double secondary_delay = 0.0; uint64_t secondary_command = 0;
                 SubtitleFile subtitle_file;
@@ -1523,6 +1564,8 @@ struct Source final {
                         set_audio = audio_dirty; audio_dirty = false;
                         set_whisper = whisper_dirty; whisper_dirty = false;
                         requested_step = desired_file_step; requested_whisper = desired_whisper; requested_whisper_serial = whisper_request;
+                        set_surround = surround_dirty; surround_dirty = false;
+                        requested_surround = desired_surround; requested_ears = surround_folder; requested_surround_serial = surround_request;
                         audio_id = desired_audio_id; muted = desired_mute;
                         volume = quest::audio::ducked_volume(desired_volume, narration_gain);
                         set_narration_gain = narration_gain_dirty; narration_gain_dirty = false;
@@ -1594,6 +1637,16 @@ struct Source final {
                     property(core, "paused-for-cache") != "yes" && !property(core, "current-ao").empty());
                 if (whisper_serial != whisper.serial) next_snapshot = std::chrono::steady_clock::now();
                 file_volume_step = whisper.step; whisper_level = whisper.enhanced ? 1 : 0; whisper_serial = whisper.serial; whisper_error = whisper.error;
+                if (set_surround) { surround.request(requested_surround, requested_ears, requested_surround_serial); surround_checked = 0; }
+                if ((surround.wanted || surround.active() || set_surround) && whisper_now - surround_checked >= 100) {
+                    surround_checked = whisper_now;
+                    surround.update(recorded_layout.empty() ? property(core, "audio-params/channels") : recorded_layout,
+                        quest::audio::Layout::number(property(core, "audio-params/samplerate")), whisper_now,
+                        property(core, "pause") != "yes" && property(core, "paused-for-cache") != "yes" && property(core, "current-ao") == "aaudio");
+                    if (surround_serial != surround.serial || surround_active != surround.active() || surround_error != surround.error)
+                        next_snapshot = std::chrono::steady_clock::now();
+                    surround_active = surround.active(); surround_serial = surround.serial; surround_error = surround.error;
+                }
                 for (const auto& [location, title] : extra_audio) {
                     const char* add[] = {"audio-add", location.c_str(), "auto", title.c_str(), nullptr};
                     mpv_command(core, add); // Optional: failure must not fail the video.
@@ -1951,7 +2004,7 @@ struct Source final {
                         int64_t demux_w = 0, demux_h = 0;
                         if (mpv_get_property(core, "current-tracks/video/demux-w", MPV_FORMAT_INT64, &demux_w) >= 0 &&
                             mpv_get_property(core, "current-tracks/video/demux-h", MPV_FORMAT_INT64, &demux_h) >= 0 &&
-                            !quest::source_dimensions_supported(demux_w, demux_h)) {
+                            !quest::source_dimensions_supported(demux_w, demux_h, tall_hevc(core))) {
                             try { snapshot(core); } catch (...) {} // the failure report carries the stream parameters
                             throw std::runtime_error(quest::kSourceDimensionsExceeded);
                         }
@@ -1964,10 +2017,10 @@ struct Source final {
                 }
                 else if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) format(core);
                 else if (event->event_id == MPV_EVENT_SEEK) {
-                    awaiting_seek_event = false; core_eof.store(false); whisper.invalidate(whisper_now);
+                    awaiting_seek_event = false; core_eof.store(false); whisper.invalidate(whisper_now); surround.invalidate();
                     late_frames.interrupted();
                 }
-                else if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) whisper.invalidate(whisper_now);
+                else if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) { whisper.invalidate(whisper_now); surround.invalidate(); }
                 else if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
                     if (layer() && !awaiting_seek_event) publish_layer(core, true);
                     if (!awaiting_seek_event) { seek_retry.restarted(startup_us()); restoring_until_us = -1; }
@@ -2124,6 +2177,7 @@ struct Source final {
         quest::live::source_closing(capture_owner.load());
         if (core) mpv_terminate_destroy(core);
         close_stage.store("capture_close");
+        quest::audio::RoomOutputs::close(capture_owner.load());
         quest::live::source_close(capture_owner.exchange(0));
         close_stage.store("done");
         done.store(true);
@@ -2371,7 +2425,7 @@ struct Source final {
                 // A decoder image can only be exported once. An explicit portrait effect refresh
                 // renders the retained source into a new full-size immutable colour lease instead.
                 if (texture_redraw) force_texture_redraw.store(false);
-                const bool direct_requested = direct.load() &&
+                const bool direct_requested = direct.load() && !quest::exceeds_slots(width, height) &&
                     !(direct_keeps_cap.load() && quest::output_cap_shrinks(width, height, rotation, max_output_width.load()));
                 bool direct_render = quest::can_export_decoder_image(direct_requested, texture_redraw, rotation,
                     hardware_decoding.load(), needs_color_conversion());
@@ -3283,6 +3337,38 @@ Java_org_vrpassthroughplayer_plugin_MpvSourceNative_setFileAudio(JNIEnv* env, jc
         source->desired_file_step = step; source->desired_whisper = enhanced == JNI_TRUE; source->whisper_dirty = true;
         source->wake.notify_one(); return static_cast<jlong>(++source->whisper_request);
     } catch (const std::exception& failure) { error(env, failure); return 0; }
+}
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_vrpassthroughplayer_plugin_MpvSourceNative_setSurround(JNIEnv* env, jclass, jlong handle, jstring place, jstring folder) {
+    try {
+        auto text = [&](jstring value) {
+            const char* chars = value ? env->GetStringUTFChars(value, nullptr) : nullptr;
+            std::string result = chars ? chars : "";
+            if (chars) env->ReleaseStringUTFChars(value, chars);
+            return result;
+        };
+        const auto wanted = text(place), ears = text(folder);
+        auto source = find(handle); std::lock_guard<std::mutex> lock(source->commands_mutex);
+        if (source->closing.load() || !source->audio) return 0;
+        source->desired_surround = wanted; source->surround_folder = ears; source->surround_dirty = true;
+        source->wake.notify_one(); return static_cast<jlong>(++source->surround_request);
+    } catch (const std::exception& failure) { error(env, failure); return 0; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_vrpassthroughplayer_plugin_MpvSourceNative_setSoundTurn(JNIEnv*, jclass, jboolean music, jfloat x, jfloat y, jfloat z, jfloat w) {
+    (music == JNI_TRUE ? quest::audio::music_turn : quest::audio::film_turn)->set(x, y, z, w);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_vrpassthroughplayer_plugin_MpvSourceNative_setSoundEars(JNIEnv*, jclass, jint whose) { quest::audio::RoomOutputs::ears(whose); }
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_vrpassthroughplayer_plugin_MpvSourceNative_soundEarsKnocks(JNIEnv* env, jclass, jint whose) {
+    try {
+        const auto sound = quest::audio::RoomOutputs::knocks(whose);
+        const auto bytes = static_cast<jsize>(sound.size() * sizeof(sound[0]));
+        auto result = env->NewByteArray(bytes);
+        if (result) env->SetByteArrayRegion(result, 0, bytes, reinterpret_cast<const jbyte*>(sound.data()));
+        return result;
+    } catch (const std::exception& failure) { error(env, failure); return nullptr; }
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_vrpassthroughplayer_plugin_MpvSourceNative_setNarrationGain(JNIEnv* env, jclass, jlong handle, jdouble gain) {

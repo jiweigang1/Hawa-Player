@@ -10,6 +10,7 @@ const DepthEdgeSteady := preload("res://scripts/depth_edge_steady.gd")
 const DepthEdgeFade := preload("res://scripts/depth_edge_fade.gd")
 const DepthMotion := preload("res://scripts/depth_motion.gd")
 const DepthBackend := preload("res://scripts/depth_backend.gd")
+const DepthModel := preload("res://scripts/depth_model.gd")
 const Geometry := preload("res://scripts/video_geometry.gd")
 ## The very end would finish the film again on arrival.
 const END_MARGIN_MS := 1500
@@ -79,13 +80,13 @@ func _process(delta: float) -> void:
 	if app.video.parked: app.video.unpark(int(playing_film().get("position_ms", 0)), false)
 
 ## The film playing now if the window can play it too: an ordinary file, here or on a network source. The window
-## reads those through this app's process (WindowSources). Discs and frame-sequential 3D need this app's decoders.
+## reads those through this app's process (WindowSources). Discs and Insta360 and DJI recordings need this app's decoders.
 func playing_film() -> Dictionary:
 	var video = app.video
 	if app.photo_active or not app._has_open_media() or video.cast_token > 0 or video.vr_passthrough.active(): return {}
 	if not CARRIED.any(func(scheme): return video.local_uri.begins_with(scheme)) or video.local_uri.begins_with("cloud://hidden115-") or video._web_handoff: return {}
 	if video.local_uri.to_lower().ends_with(".iso") or video._layout_basename.to_lower().ends_with(".iso"): return {}
-	if video.disc.playing >= 0 or video.disc.menu_session or video.frame_sequential: return {}
+	if video.disc.playing >= 0 or video.disc.menu_session or video.insta360_recording(): return {}
 	var layout: int = video.stereo_layout()
 	var packed: int = [0, 1, 2, 1, 2][layout]
 	var at: int = video.control.display_position_ms()
@@ -94,8 +95,10 @@ func playing_film() -> Dictionary:
 		"position_ms": at if at > 0 or video.media.frame_counter > 0 else video._open_start_ms,
 		"playing": video.requested_play, "remember": video.history_enabled,
 		# The system cannot exchange the eyes, so such a film starts flat. A window that shows only one eye reads "packed".
-		"layout": 0 if video.swap_eyes else packed, "packed": packed, "half": layout > 2,
-		"depth": video.depth_requested and layout == 0}
+		# Alternating frames it can: there the pair is only made while playing.
+		"layout": 0 if video.swap_eyes and not video.frame_sequential else packed, "packed": packed, "half": layout > 2,
+		"depth": video.depth_requested and layout == 0, "sequential": video.frame_sequential,
+		"swapped": video.frame_sequential and video.swap_eyes, "paired": _decoder_pair(video)}
 	var details: Dictionary = video.media.playback.get("details", {})
 	for track in details.get("audio_tracks", []):
 		# Sound added by this app (a cloned voice) is not in the file.
@@ -103,6 +106,13 @@ func playing_film() -> Dictionary:
 	var shown := _shown_subtitle(details.get("subtitle_tracks", []))
 	if not shown.is_empty(): film.subtitle = shown
 	return film
+
+## The two views are joined while decoding (MVC, spatial video, alternating frames): the file itself holds no
+## side-by-side picture, and a window that cannot join them shows one view. "sbsl" is what the paired decoders
+## report; the containers' own markers read "sbs2l".
+func _decoder_pair(video) -> bool:
+	return video.frame_sequential or video.is_spatial_video() or video._multiview_uri == video.local_uri \
+		or str(video.media.format.get("stereo_mode", "")) == "sbsl"
 
 ## A file goes by its name, or by its address when this app downloaded it: the window numbers files on its own.
 func _shown_subtitle(tracks: Array) -> Dictionary:
@@ -283,7 +293,8 @@ func _depth_view() -> Dictionary:
 	return {"strength": video.depth_strength, "convergence": DepthPosition.convergence(video.depth_position),
 		"foreground": DepthForeground.scale(video.depth_foreground), "stretch": app._depth_render_mode() == "stretch",
 		"steady": DepthEdgeSteady.load_enabled(app.settings), "fade": DepthEdgeFade.load_enabled(app.settings),
-		"motion": DepthMotion.mode(DepthMotion.load_value(app.settings)), "cpu": app._depth_backend() == DepthBackend.CPU}
+		"motion": DepthMotion.mode(DepthMotion.load_value(app.settings)), "cpu": app._depth_backend() == DepthBackend.CPU,
+		"own": DepthModel.load_value(app.settings) == DepthModel.OWN}
 
 ## The system keeps this app's last picture behind the window until its home is loaded, 15 seconds on
 ## one Quest 3. It must not be the scene and the menu.

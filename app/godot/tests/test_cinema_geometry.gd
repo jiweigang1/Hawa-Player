@@ -132,15 +132,13 @@ func _initialize() -> void:
 			check(stairs.has(stair_id) and is_equal_approx(stairs[stair_id].height, (step + 1) * rise / 5.0)
 				and is_equal_approx(stairs[stair_id].min[2], start_z) and is_equal_approx(stairs[stair_id].max[2], start_z + 0.36),
 				"Stair %s follows the uninterrupted five-step rise" % stair_id)
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	var error := document.append_from_file(MODEL, state)
+	var packed := load(MODEL) as PackedScene
 	var triangles := 0
 	var surfaces := 0
-	check(error == OK, "The baked GLB loads through the runtime glTF parser")
-	if error == OK:
-		var loaded := document.generate_scene(state)
-		check(loaded != null, "The baked GLB instantiates without editor import")
+	check(packed != null, "The baked SCN loads through ResourceLoader")
+	if packed != null:
+		var loaded := packed.instantiate()
+		check(loaded != null, "The baked SCN instantiates without editor import")
 		if loaded != null:
 			var meshes := _meshes(loaded)
 			var names := meshes.map(func(item: MeshInstance3D): return str(item.name))
@@ -153,9 +151,9 @@ func _initialize() -> void:
 			check(near.size() == data.design.row_count * 6 and far.size() == near.size(),
 				"Each row ships five four-seat runs and one three-seat run in both detail levels")
 			_check_seat_runs(chunks, data)
-			check(Loader.apply_seat_detail(loaded) == chunks.size() and near.all(func(item): return is_equal_approx(item.visibility_range_end, Loader.SEAT_DETAIL_RANGE))
-				and far.all(func(item): return is_equal_approx(item.visibility_range_begin, Loader.SEAT_DETAIL_RANGE)),
-				"Runtime switches every run between detailed and distant chairs at the same distance")
+			check(Loader.follow_seat_detail(loaded) == near.size() and chunks.all(func(item): return item.visibility_range_begin == 0. and item.visibility_range_end == 0.),
+				"Runtime shows every run once, near or far, without the engine's own distance ranges")
+			loaded.get_node("SeatRuns").follow(preferred)
 			# Worst case actually drawn from the default seat: all architecture and
 			# distant chairs, plus detailed runs whose centres lie within the switch range.
 			var drawn := 0
@@ -167,13 +165,8 @@ func _initialize() -> void:
 					var indices: int = item.mesh.surface_get_array_index_len(surface)
 					item_triangles += (indices if indices > 0 else item.mesh.surface_get_array_len(surface)) / 3
 				triangles += item_triangles
-				var detailed := item.transform.origin.distance_to(preferred) < Loader.SEAT_DETAIL_RANGE + Loader.SEAT_DETAIL_MARGIN
-				if item in near:
-					near_max = maxi(near_max, item_triangles)
-					if detailed:
-						drawn += item_triangles
-				elif not (item in far and detailed):
-					drawn += item_triangles
+				if item in near: near_max = maxi(near_max, item_triangles)
+				if item.visible: drawn += item_triangles
 			check(near_max <= 9600, "A detailed four-seat run stays within 9,600 triangles: %d" % near_max)
 			check(drawn < 250000, "Default seat draws fewer than 250,000 triangles for Quest 2: %d" % drawn)
 			print("CINEMA_BUDGET drawn=%d near_run_max=%d" % [drawn, near_max])
@@ -230,12 +223,8 @@ func _initialize() -> void:
 	check(surfaces <= 200, "Auditorium stores at most 200 surfaces")
 	check(FileAccess.get_file_as_bytes(MODEL).size() < 28 * 1024 * 1024, "Baked GLB with real scans stays below 28 MiB")
 	var textures := Array(DirAccess.get_files_at("res://environments/grand_cinema")).filter(
-		func(file: String): return file.get_extension() in ["jpg", "png"])
-	check(textures.size() >= 9 and "cinema_light.jpg" in textures, "Scans, chair texture and light bake are all extracted")
-	for texture in textures:
-		var settings := FileAccess.get_file_as_string("res://environments/grand_cinema/%s.import" % texture)
-		check("compress/mode=2" in settings and "mipmaps/generate=true" in settings,
-			"Extracted %s imports VRAM-compressed with mipmaps for headsets" % texture)
+		func(file: String): return file.get_extension() == "res")
+	check(textures.size() >= 9 and "cinema_light.res" in textures, "Recovered scans, chair texture and light bake are all present")
 	var manifest_json: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://environments/grand_cinema/manifest.json"))
 	var expected_json: Variant = JSON.parse_string(JSON.stringify(data, "\t", false))
 	check(manifest_json is Dictionary and manifest_json == expected_json, "Committed manifest matches its source blueprint")

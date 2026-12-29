@@ -4,6 +4,115 @@
 
 Newest first, following product release milestones. Some development/source snapshots contained features before their product release. Original APK identifiers `0.2` and `0.4` are retained; `0.4` was also called `0.4.0` in release notes. Availability depends on device, server and media capabilities.
 
+## 0.20.14 — 2026-12-29
+
+### Standalone headsets
+
+- 2D-to-3D conversion for videos and web pages now defaults to Thru3D’s own depth model. It runs faster and gives people more natural contours. For landscapes and interiors, ZipDepth can better distinguish near from far. Switch back under “Depth model”. Photo conversion is unchanged.
+- New scene: Santorini Terrace. Watch films by the Aegean Sea at dusk. Move the screen around your seat, resize or rotate it, and choose dusk or night.
+- Choose Auto, Dusk or Night on the terrace and enjoy island music. Pool reflections are on by default and can be turned off in scene settings.
+- With Virtual surround or Match the scene, sound now stays where it is when you turn your head, so dialogue keeps coming from the screen. You can turn off “Sound stays put when you turn” in Settings.
+- You can now hear the bass channel of 5.1 and 7.1 videos. If sound from the front seems to come from behind, try other ears with the new setting “Fit surround sound to your ears”.
+- Not sure which ears to choose? Let the player find them: in about two minutes you hear 28 knocks and only say whether each is in front or behind. Or choose yourself between Standard and the ears of four real people; press one to use it and hear it.
+- Match the scene adjusts sound direction and distance to your cinema seat. Imported 3D scenes can now simulate reflections based on the room’s size and layout.
+- Directional sound recorded in 360° videos (Ambisonics) now plays correctly and matches the picture. Subtitles can also be generated for these videos.
+- The Grand hall now has gentler seating tiers and no low walls between rows, giving you a more natural view from the back.
+- Disc audio now defaults to Automatic. It keeps the likely original soundtrack where possible, then tries English and your interface language. Existing preferences and manual track choices still take priority.
+- Cinema walls, floors and ceilings are brighter with the lights on. The view during playback is unchanged.
+- Imported indoor scenes that come without lights now get sunlight through the windows, shadows and reflections automatically.
+- Select one file to select all deletable files that match the current filter in this folder. Hold for 2 seconds to confirm bulk deletion. You can stop it while it runs. Eligible local and SMB files move to Deleted by default and can be restored.
+- Select all skips folders and only selects loaded files on cloud drives. Files moved to Deleted files can be restored and still take up space.
+- Enable file management to rename files or permanently delete files and folders on USB drives mounted by the system. You may need to select the drive again to grant access. Drives managed directly by the player remain read-only.
+- Sorting by name in Baidu, Aliyun Drive, 123, Thunder and PikPak now follows the numbers in file names: 1 is followed by 2 instead of 10.
+- Fixed missing second-lens files when playing paired Insta360 originals from USB. Improved SMB read-ahead for both regular videos and Insta360 footage.
+- Improved close-up stitching in Insta360 panoramas so nearby objects, such as the hand holding the camera, look less fragmented at the seam.
+- Improved playback of fisheye videos with AI passthrough and VR180 videos with built-in masks. Fixed passthrough or 2D-to-3D conversion sometimes failing to activate when a video first opens.
+- Taking snapshots of high-resolution videos now uses less memory to reduce crashes. Snapshots may have a lower resolution when memory is low.
+- Lock super resolution is now a global switch for all videos that use super resolution. You no longer need to lock it per video.
+- PC streaming requests low-latency Wi-Fi to reduce stutters caused by power saving.
+- Fixed the exit menu closing unexpectedly and the disconnect reason being replaced by a generic message when a PC stream ended.
+- With hand or eye tracking, pinch and hold + or − to adjust screen size or distance continuously. Menus and tooltips hide while you drag sliders or adjust picture quality.
+- Floating lights and sparks no longer drift across the pages of books and comics.
+- Gaussian splat models open with your last point count, capped for your device. The player reduces the count if the frame rate stays below 10 fps.
+
+### Windows PCVR beta
+
+- 2D-to-3D conversion for videos and web pages now defaults to Thru3D’s own depth model. It runs faster and gives people more natural contours. For landscapes and interiors, ZipDepth can better distinguish near from far. Switch back under “Depth model”. Photo conversion is unchanged.
+- Watch movies by the pool overlooking the Aegean Sea on the new Santorini Terrace. Move the screen around your seat, resize it or rotate it while it stays upright.
+- New installations start on Santorini Terrace. Existing users keep their current scene. Christmas Cabin is now on the second page of built-in scenes.
+- Choose Auto, Dusk or Night on the terrace and enjoy island music. Pool reflections are on by default and can be turned off in scene settings.
+- You can now use a mouse and keyboard. Click the player's window on the desktop to point and select in the headset with the mouse, and press Alt+Tab to release it. Change the keys and mouse speed in Settings → Controls → Key mapping.
+- “Preferred audio language” and “Preferred subtitle language” in Settings now take effect as soon as a video opens. With audio set to Automatic, discs start in the original language or English where possible, instead of always playing the first track.
+- With Virtual surround or Match the scene, sound now stays where it is when you turn your head, so dialogue keeps coming from the screen. You can turn off “Sound stays put when you turn” in Settings.
+- You can now hear the bass channel of 5.1 and 7.1 videos. If sound from the front seems to come from behind, try other ears with the new setting “Fit surround sound to your ears”.
+- Not sure which ears to choose? Let the player find them: in about two minutes you hear 28 knocks and only say whether each is in front or behind. Or choose yourself between Standard and the ears of four real people; press one to use it and hear it.
+- Match the scene adjusts sound direction and distance to your cinema seat. Imported 3D scenes can now simulate reflections based on the room’s size and layout.
+- Directional sound recorded in 360° videos (Ambisonics) now plays correctly and matches the picture. Subtitles can also be generated for these videos.
+- The Grand hall now has gentler seating tiers and no low walls between rows, giving you a more natural view from the back.
+- Cinema walls, floors and ceilings are brighter with the lights on. The view during playback is unchanged.
+- Imported indoor scenes that come without lights now get sunlight through the windows, shadows and reflections automatically.
+- Select one file to select all deletable files that match the current filter in this folder. Hold for 2 seconds to confirm bulk deletion. You can stop it while it runs. Files on this PC go to the Recycle Bin; eligible SMB files move to Deleted files by default and can be restored.
+- Select all skips folders and only selects loaded files on cloud drives. Files moved to Deleted files can be restored and still take up space.
+- Sorting by name in Baidu, Aliyun Drive, 123, Thunder and PikPak now follows the numbers in file names: 1 is followed by 2 instead of 10.
+- Improved close-up stitching in Insta360 panoramas so nearby objects, such as the hand holding the camera, look less fragmented at the seam.
+- Lock super resolution is now a global switch for all videos that use super resolution. You no longer need to lock it per video.
+- Fixed the exit menu closing unexpectedly and the disconnect reason being replaced by a generic message when a PC stream ended.
+- With hand or eye tracking, pinch and hold + or − to adjust screen size or distance continuously. Menus and tooltips hide while you drag sliders or adjust picture quality.
+- Floating lights and sparks no longer drift across the pages of books and comics.
+
+## 0.20.13 — 2026-12-28
+
+### Standalone headsets
+
+- All four theaters have new seating, lighting and carpets. Cinema screens keep the same fabric texture when playback starts. The VHS room has a redesigned leather armchair, TV and tabletop décor.
+- Raised the seating so the center of the screen is near eye level from the default seat in the Grand hall. Seat numbers and saved seats are unchanged.
+- Adjusted seating positions to give you more room to lean back. Nearby seats have more detailed folds and reflections. Fixed distant backrests and headrests flickering, disappearing or showing the wall behind them as you move.
+- Virtual surround, on by default, lets you hear 5.1 and 7.1 sound from all around you. Match the scene plays sound from the screen and speakers of the cinema, cabin, attic, beach or concert you are in, for plain stereo too. You can also choose Stereo only. Set a global preference, override it per video in the audio panel or choose separately for music. Unavailable in window mode.
+- Nearby fans in Galaxy Concert have more detailed outfits and more natural movements, from gripping glow sticks to relaxing their fingers. Eight new animal hoods bring the total to 17.
+- Window mode on Quest and PICO Space Pro now plays MVC (MKV and progressive TS/MTS), frame-sequential 3D (FS3D) and spatial videos up to 1080p per eye in stereo. PICO OS 5 windows still show a single view in 2D.
+- Fixed some 3D videos splitting in half when switching to a window. The window option is hidden for Insta360 and DJI originals that require stitching.
+- Window mode adjusts network buffering to available memory and passes the video frame rate to the decoder. Improved streaming of older AVI and MPEG-4 MKV files up to 1080p on Android 10 headsets.
+- View fisheye photos at up to 16K. A preview appears first, and full detail loads when you keep the photo open. The preview stays if memory or storage is low.
+- Large PNG photos now load with less memory, and 360° panoramas show fine detail sooner. The same photo is also less likely to open at a different resolution each time.
+- Turn pages in comics, magazines and PDFs by tapping the left or right side. Tap the middle to show the controls. Ordinary photos still show the controls by default. To switch them the same way, turn on “Tap photo sides to switch” in Adjust image → Photo browsing.
+- With “Right to left” reading order, tapping, pinch swipes, the stick, page buttons and the page animation now all follow the same direction, including single pages of archived comics and PDFs. Custom stick assignments for turning pages stay as you set them.
+- Updated the lightweight person segmentation models for AI passthrough. You can still switch to the standard model.
+- On XR2 Gen 1 headsets, passthrough without composition layers now follows the output resolution setting. Auto caps the width at 4096 pixels. Choose original size to keep the source resolution.
+- When Picture quality mode enlarges a video, the playback bar now shows “Super resolution” or “Anime4K” after the resolution. If super resolution stops because the headset can't keep up, a notice appears at the top left for 3 seconds.
+- Fixed Blu-ray PGS and DVD bitmap subtitles appearing squashed or too narrow after cropping black bars.
+- You can now delete Emby movies in their own folders and .strm entries. Review the files or folders before confirming. If another title could be deleted or the list can’t be verified, the player blocks deletion and explains why.
+- Fixed some videos failing to open from folders with many files on 115 Cloud Drive.
+- Reduced playback interruptions when seeking in Quark videos. If a cloud drive can’t refresh a playback link, the player tries to keep using the previous link.
+- Selecting an .xpi link in the official Firefox Add-ons store now opens the installation prompt in the built-in browser. Other sites’ .xpi files are still saved as downloads.
+- If the start of a file is empty, the player warns that the download or upload may be incomplete and suggests trying again.
+- Fixed walls or entire scenes turning white when reopening some imported scenes.
+- Complex scene imports now simplify and merge models first, so fewer objects such as walls and furniture go missing.
+- Imported scenes now scale automatically to reduce size mismatches. The manual scale range has expanded from 0.05–20× to 0.01–100×.
+- Fixed a thin dark seam that could appear directly behind the viewer in 360° videos and panoramic photos displayed through composition layers.
+- Fixed a QIYU startup issue introduced in 0.20.11 that could leave websites, cloud sign-in pages and PC streams blank or cause a black passthrough view on some models.
+
+### Windows PCVR beta
+
+- All four theaters have new seating, lighting and carpets. Cinema screens keep the same fabric texture when playback starts. The VHS room has a redesigned leather armchair, TV and tabletop décor.
+- Raised the seating so the center of the screen is near eye level from the default seat in the Grand hall. Seat numbers and saved seats are unchanged.
+- Adjusted seating positions to give you more room to lean back. Nearby seats have more detailed folds and reflections. Fixed distant backrests and headrests flickering, disappearing or showing the wall behind them as you move.
+- Virtual surround, on by default, lets you hear 5.1 and 7.1 sound from all around you. Match the scene plays sound from the screen and speakers of the cinema, cabin, attic, beach or concert you are in, for plain stereo too. You can also choose Stereo only. Set a global preference, override it per video in the audio panel or choose separately for music.
+- Nearby fans in Galaxy Concert have more detailed outfits and more natural movements, from gripping glow sticks to relaxing their fingers. Eight new animal hoods bring the total to 17.
+- Turn pages in comics, magazines and PDFs by tapping the left or right side. Tap the middle to show the controls. Ordinary photos still show the controls by default. To switch them the same way, turn on “Tap photo sides to switch” in Adjust image → Photo browsing.
+- With “Right to left” reading order, tapping, pinch swipes, the stick, page buttons and the page animation now all follow the same direction, including single pages of archived comics and PDFs. Custom stick assignments for turning pages stay as you set them.
+- Updated the lightweight person segmentation models for AI passthrough. You can still switch to the standard model.
+- Added P512, a person segmentation model trained specifically for video at 512×512. Changing the resolution switches back to the adjustable lightweight model.
+- When Picture quality mode enlarges a video, the playback bar now shows “Super resolution” or “Anime4K” after the resolution. If super resolution stops because the headset can't keep up, a notice appears at the top left for 3 seconds.
+- Fixed Blu-ray PGS and DVD bitmap subtitles appearing squashed or too narrow after cropping black bars.
+- You can now delete Emby movies in their own folders and .strm entries. Review the files or folders before confirming. If another title could be deleted or the list can’t be verified, the player blocks deletion and explains why.
+- Fixed some videos failing to open from folders with many files on 115 Cloud Drive.
+- Reduced playback interruptions when seeking in Quark videos. If a cloud drive can’t refresh a playback link, the player tries to keep using the previous link.
+- If the start of a file is empty, the player warns that the download or upload may be incomplete and suggests trying again.
+- Fixed walls or entire scenes turning white when reopening some imported scenes.
+- Complex scene imports now simplify and merge models first, so fewer objects such as walls and furniture go missing.
+- Imported scenes now scale automatically to reduce size mismatches. The manual scale range has expanded from 0.05–20× to 0.01–100×.
+- Fixed choppy scrolling and video with high CPU use on web pages on some PCs, most noticeable with a monitor of 2560×1440 or smaller. Pages also stay smooth after a virtual display is added or removed.
+
 ## 0.20.12 — 2026-12-27
 
 The Meta store build, 0.20.12.1, includes the same features and fixes as 0.20.12.

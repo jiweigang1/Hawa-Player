@@ -45,13 +45,17 @@ MODELS = {
                       "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"),
     "pcvr-rvm.onnx": ("models/source/rvm_mobilenetv3_fp32.onnx",
                       "88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828"),
-    "pcvr-matte.onnx": ("models/source/matte_lite_h4_u8.onnx", "3bf43e4602fcc4f8633d2bcf8206b104e8cea1a6e6d3f51a56de1d8c45dae307"),
+    "pcvr-p512.onnx": ("models/source/matte_p512.onnx", "991a42aef38695d73a65dd88601530bd8a809b57922beead05006aefff6757b0"),
+    "pcvr-p320.onnx": ("models/source/matte_p320.onnx", "e5ec75412ac1a9b1a64fd870d7b528240845b1359cd8de4773d0934fccce40d1"),
+    "pcvr-a256.onnx": ("models/source/matte_a256.onnx", "378524c393e2ed892c56ecd49a33140293af59a5144e316218eeb7b39a4402fd"),
     # Same frozen exports used by prepare_zipdepth_mnn --photo and prepare_depth_mnn.
     "pcvr-photo-fast.onnx": ("build/models/zipdepth-photo-512/zipdepth.onnx", "577d9609b68576fff8d5cc39a1921b1afeb2b9de358faff48fb4c53264df28a4"),
     "pcvr-photo-quality.onnx": ("build/depth/depth_518x518.onnx", "a422549b57675e0b5f433c7210d6548fd2117e090f5180eda6d27a3a9fd4b6c7"),
     # The frozen export pano_depth.mnn is made from (models/manifest/da360_panorama.json).
     "pcvr-panorama.onnx": ("build/depth/pano_depth_frozen.onnx", "f425059bd218ac7ca815a42a5c4b2167d15411583671d2d0b000f7881f19bec6"),
     "pcvr-depth.onnx": (ZIP + "zipdepth_wide_512x288.onnx", "197d598f50ee3270b12831096dbab260c6bd5979bab13b87f01a28fad0268274"),
+    # The project's own video depth model, the default; ZipDepth above is the other choice (depth_model.gd).
+    "pcvr-depth-thru3d.onnx": ("models/source/depth/thru3d/thru3d_depth_512x288.onnx", "2ca544e66d8d55798bc73a3112491907b4bc3740024548014580eaaf87d642cd"),
     "ZipDepth-LICENSE.txt": (ZIP + "LICENSE.txt", "1d4389fc42eef7a0c0feec87235720c7e1c0a9efc70f68ccdcB2715d451c37c3".lower())
 }
 for lang, model in json.loads((MOON / "model.json").read_text())["models"].items():
@@ -184,11 +188,12 @@ def compile_worker(work, out):
     speech = speech_sources(work)
     cc = [str(compiler), "/nologo", "/O2", "/MT", "/EHsc", "/std:c++17", "/utf-8", "/DNOMINMAX",
           "/I" + str(work), "/I" + str(ROOT / "native/rvm")]
+    shutil.copyfile(ROOT / "native/narration/sound_field.h", work / "sound_field.h")  # also for voices.py
     narration.compile_worker(work, out, env, cc, verified)
     voices.compile_worker(work, out, env, cc, (ffmpeg, [safe(lib/(name+".lib")) for name in ("avformat-60", "avcodec-60", "avutil-58", "swresample-4")]), verified)
     unity = ROOT / "native/unity-scene"
     (work / "unity").mkdir()
-    subprocess.run([*cc, *[str(unity / name) for name in ("unity_scene_tool.cpp","unity_scene.cpp","etc2_encoder.cpp")],
+    subprocess.run([*cc, *[str(unity / name) for name in ("unity_scene_tool.cpp","unity_scene.cpp","etc2_encoder.cpp","scene_light.cpp")],
                     "/Fe:" + str(out / "Thru3D-Scene.exe"), "/link", "/DYNAMICBASE", "/NXCOMPAT"],
                    env=env,cwd=work / "unity",check=True)
     subprocess.run([*cc, *speech, str(SOURCE / "worker.cpp"), str(ROOT / "native/rvm/depth_stabilizer.cpp"), str(ROOT / "native/rvm/photo_depth.cpp"),
@@ -226,7 +231,7 @@ def build(out):
             z.write(safe(path), path.name)
         z.write(MOON / "model.json", "model.json")
         z.write(ROOT / "third_party/narration/SILERO_LICENSE.txt", "SILERO_LICENSE.txt")
-        for name in ("sensevoice.txt", "rvm.txt", "zipdepth.txt", "depth.txt", "da360.txt"):
+        for name in ("sensevoice.txt", "rvm.txt", "thru3d-depth.txt", "zipdepth.txt", "depth.txt", "da360.txt"):
             z.write(ROOT / "third_party/player-licenses" / name, name)
         z.write(ROOT / "app/godot/i18n/listening_packs.json", "listening_packs.json")
         z.writestr("model-adaptations.txt",
@@ -234,7 +239,8 @@ def build(out):
                    "Robust Video Matting / MobileNetV3 by Shanchuan Lin, Linjie Yang and contributors.\n"
                    "https://github.com/PeterL1n/RobustVideoMatting\n"
                    "The standard model is rvm_mobilenetv3_fp32.onnx. The lightweight model is the\n"
-                   "project-trained student matte_lite_h4_u8.onnx. See rvm.txt (GPL-3.0).\n"
+                   "project-trained A256/P320/P512 family. See rvm.txt (GPL-3.0).\n"
+                   "Thru3D depth 512x288 is trained by the project. See thru3d-depth.txt.\n"
                    "ZipDepth wide 512x288 uses the license in ZipDepth-LICENSE.txt beside the EXE.\n"
                    "Photo depth uses ZipDepth 512 and Depth Anything V2 Small 518. See zipdepth.txt and depth.txt.\n"
                    "360 pictures use DA360 Small by the Insta360 Research Team, 1036x518, exported to ONNX.\n"

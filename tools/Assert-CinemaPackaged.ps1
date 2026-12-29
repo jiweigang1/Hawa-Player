@@ -44,6 +44,9 @@ try {
         'cinema_vhs_linen.res','cinema_vhs_palette.res','drama.res','sci_fi.res')
     Assert-CinemaResource 'backgrounds/previews/cinema.jpg'
     Assert-CinemaResource 'environments/cinema_materials/grille.res'
+    if (Test-Path -LiteralPath (Join-Path $project 'environments/cinema_materials/near_grain.png')) {
+        Assert-CinemaResource 'environments/cinema_materials/near_grain.png'
+    }
     foreach ($room in @('grand_cinema','scope_cinema','studio_cinema','vhs_cinema')) {
         $directory = "environments/$room/"
         Assert-CinemaResource "backgrounds/previews/halls/$room.res"
@@ -55,15 +58,27 @@ try {
         if ($room -eq 'grand_cinema') { $resources += $scans }
         if ($room -eq 'vhs_cinema') { $resources += $lounge }
         else { $resources += 'cinema_seat_albedo.res' }
+        # Near-seat assets are optional in the recovered .scn/.res resource pipeline.
+        $optional = @('cinema_seat_detail.png','cinema_surroundings.png')
+        if ($room -ne 'vhs_cinema') { $optional += 'cinema_seat_near.glb' }
+        foreach ($name in $optional) {
+            $relative = $directory + $name
+            if (Test-Path -LiteralPath (Join-Path $project $relative)) { Assert-CinemaResource $relative }
+        }
+        $light = $directory + 'seat_light.json'
+        if ($room -ne 'vhs_cinema' -and (Test-Path -LiteralPath (Join-Path $project $light))) {
+            if ((Read-EntryText $light) -cne [IO.File]::ReadAllText((Join-Path $project $light))) { throw "Packaged chair light differs from source: $room" }
+        }
         foreach ($name in $resources) { Assert-CinemaResource ($directory + $name) }
     }
-    foreach ($shader in @('cinema_baked_surface.gdshader','cinema_baked_seat.gdshader','cinema_vertex_light.gdshaderinc',
-        'cinema_vhs_props.gdshader','cinema_vhs_counter.gdshader','cinema_house_fixture.gdshader','cinema_projector.gdshader')) {
+    foreach ($shader in @('cinema_baked_surface.gdshader','cinema_baked_seat.gdshader','cinema_lounge_seat.gdshader','cinema_vertex_light.gdshaderinc',
+        'cinema_near_field.gdshaderinc','cinema_near_seat.gdshader','cinema_near_props.gdshader',
+        'cinema_vhs_props.gdshader','cinema_vhs_counter.gdshader','cinema_house_fixture.gdshader','cinema_projector.gdshader','cinema_idle_screen.gdshader','cinema_picture_tube.gdshader')) {
         $relative = "shaders/$shader"
         if ((Read-EntryText $relative) -cne [IO.File]::ReadAllText((Join-Path $project $relative))) { throw "Packaged cinema shader differs: $shader" }
     }
     foreach ($script in @('cinema_environment','cinema_feature','cinema_film_light','cinema_loader','cinema_locomotion',
-        'cinema_seat_targets','cinema_halls','cinema_seat_map','cinema_chart_art','vhs_pictures','vhs_wall_clock')) {
+        'cinema_seat_targets','cinema_near_seats','cinema_halls','cinema_seat_map','cinema_chart_art','vhs_pictures','vhs_wall_clock')) {
         $mapping = Read-EntryText "scripts/environments/$script.gd.remap"
         $match = [regex]::Match($mapping, 'path="res://([^"]+)"')
         if (-not $match.Success) { throw "Cinema script remap is missing: $script" }

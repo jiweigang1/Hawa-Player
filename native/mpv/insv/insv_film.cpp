@@ -183,7 +183,7 @@ public:
             const Stitcher::Source a{first, width, height}, b{other ? other : stale, track_width, track_height};
             meet(a, other ? &b : nullptr, pts_us);
             met = std::chrono::steady_clock::now();
-            ok = gl.draw(lens, view, a, b.buffer ? &b : nullptr, half, framebuffer, out_width, out_height, flip);
+            ok = gl.draw(lens, view, a, b.buffer ? &b : nullptr, half, framebuffer, out_width, out_height, flip, framebuffer ? 0 : 2); // 0: the layer's own surface
         }
         const auto done = std::chrono::steady_clock::now();
         draw_us += std::chrono::duration_cast<std::chrono::microseconds>(done - met).count();

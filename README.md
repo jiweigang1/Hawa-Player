@@ -6,14 +6,16 @@
 
 Thru3D plays flat and immersive media on standalone Android headsets and on Windows through OpenXR. Both editions share a Godot player. The Windows edition is in beta.
 
-**0.20.12** · Android versionCode **194** · PICO China store **195** · Meta store **0.20.12.1** (versionCode **195**)
+**0.20.14** · Android versionCode **198**
+
+Both store builds are 0.20.14. The PICO China store uses versionCode 199 and the Meta store uses 198.
 
 | Target | Start here | Source |
 | --- | --- | --- |
 | Standalone headsets | [Quest, PICO and experimental Android OpenXR builds](docs/BUILD.md) | [Shared player](app/godot), [Android](android), [native code](native) |
 | Windows PCVR beta | [Run on a Windows x64 PC with an OpenXR headset](docs/PCVR.md) | [Windows adapters](app/pcvr), [tools](tools/pcvr), [host tests](tests/pcvr) |
 
-The [Windows PCVR beta](CHANGELOG.md#windows-pcvr-beta) plays Insta360 originals and DVD or Blu-ray ISO images from SMB shares, cloud drives and media servers. Use the controller ray in supported disc menus. BD-J and 3D Blu-ray menus are unsupported. Automatic stereo focus aligns 3D VR video where you look. On supported streaming setups, chroma key can reveal the room behind the subject. Windows also supports VR photos up to 16384 × 16384, Dolby Vision Profile 7 FEL with GPU decoding, and unencrypted DVD and Blu-ray folders on cloud drives and WebDAV. Its WebView2 browser can open up to four windows and keeps private sessions separate. Install compatible Edge extensions from the Microsoft Edge Add-ons store or a local folder. Review permissions before installation.
+The [Windows PCVR beta](CHANGELOG.md#windows-pcvr-beta) plays Insta360 originals and DVD or Blu-ray ISO images from SMB shares, cloud drives and media servers. Use the controller ray in supported disc menus. BD-J and 3D Blu-ray menus are unsupported. Automatic stereo focus aligns 3D VR video where you look. On supported streaming setups, chroma key can reveal the room behind the subject. Windows also supports VR photos up to 16384 × 16384, Dolby Vision Profile 7 FEL with GPU decoding, and unencrypted DVD and Blu-ray folders on cloud drives and WebDAV. Its WebView2 browser can open up to four windows and keeps private sessions separate. Install compatible Edge extensions from the Microsoft Edge Add-ons store or a local folder. Review permissions before installation. Windows also supports Virtual surround, Match the scene and P512, a person segmentation model trained for 512 × 512 video frames. Click the desktop player window to use the mouse and keyboard. Alt+Tab releases the mouse. Adjust sensitivity and shortcuts in the key mapping settings. The player applies your preferred audio and subtitle languages when a film opens.
 
 Minimum compatibility targets are **Quest 2** and **PICO Neo3**. Source/build compatibility does not establish hardware performance or interaction acceptance on every device.
 
@@ -21,15 +23,19 @@ Minimum compatibility targets are **Quest 2** and **PICO Neo3**. Source/build co
 
 ## Standalone headset features
 
+- **Virtual surround** is on by default for 5.1 and 7.1 tracks. Choose **Match the scene** to hear sound from the screen and speakers in your cinema, cabin, attic, beach or concert. This works with stereo tracks too. Set a global preference, override it in a film’s audio panel or choose separately for music. **Stereo only** is also available. Dialogue stays at the screen as you turn. Choose an ear profile or take a 28-sound listening test. The player also supports Ambisonic audio in 360° video and simulates echoes from the layout of imported rooms.
+- All four cinemas have redesigned seats, lighting and carpets. The default Grand seat puts the screen center at eye level. Seat numbers and saved choices stay the same.
 - Watch your own flat videos on three synchronized screens in **Galaxy Concert**. Wave a glow stick to lead the crowd or combine flames, spark fountains, smoke jets and lasers at the console in front of you. Also available on Windows PCVR.
 - Use **WebXR** in the built-in Quest browser. Enable “VR websites” under General in browser settings and restart the app. Approve each site on first use and press the left controller’s menu button to exit VR. This option is off by default.
 - Adjust sharpness, denoising and super resolution separately for PC streaming. Sharpness and denoising also work during 2D-to-3D conversion or AI passthrough.
-- **Window mode** on Quest and PICO lets you move a video between immersive playback and a system window without losing your place. Open local files, SMB shares, cloud drives and media servers. Quest and PICO Space Pro support stereo and 2D-to-3D in a window. PICO 4 and PICO 4 Ultra show one eye until you return to immersive playback. Window mode on PICO 4 Ultra has not been verified on hardware. The generic OpenXR build has no window mode.
+- **Window mode** on Quest and PICO lets you move a video between immersive playback and a system window without losing your place. Open local files, SMB shares, cloud drives and media servers. Quest and PICO Space Pro support stereo and 2D-to-3D in a window. PICO 4 and PICO 4 Ultra show one eye until you return to immersive playback. Window mode on PICO 4 Ultra has not been verified on hardware. The generic OpenXR build has no window mode. Quest and PICO Space Pro windows also support MVC (MKV and progressive TS/MTS), frame-sequential 3D and spatial video up to 1080p per eye. Insta360 and DJI originals that require stitching play only in immersive mode.
 - Play compatible local and SMB videos **in reverse** from the playback bar or More. To reverse temporarily, hold grip and trigger and push the stick down. Release to return to the previous state. Reverse playback mutes audio and hides subtitles and danmaku. At 8K it runs at reduced resolution and 15 fps.
 - Enable **Auto Vertical Alignment** in Stereo View to correct height differences between the eyes in stereo VR180 videos. It is off by default. Adjusting vertical alignment manually turns it off.
 - Switch between **Modern** and Classic in Settings → Display → UI layout. Modern is the default. Anyone who has chosen Classic keeps it after an update. Modern shows 18 file cards per page. Hover over source icons to see labels, customize the playback and photo toolbars, or drag a menu corner to resize it from 70% to 130%. The player remembers the menu size.
 - Configure **Automatic mode matching** in Settings → Video. Filename matching and frame analysis are on by default. Aspect ratio guessing is optional. Recheck the video during playback if the opening was inconclusive. Your manual selection takes priority.
-- View JPEG, PNG, WebP and HEIC pictures at up to 8192 × 4096. Stereo 180° and 360° photos and mono 180° photos can reach **16K**. Keep the photo open while the full image loads. The preview stays visible if memory or storage runs low.
+- View JPEG, PNG, WebP and HEIC pictures at up to 8192 × 4096. Fisheye photos, stereo 180° and 360° photos and mono 180° photos can reach **16K**. Keep the photo open while the full image loads. The preview stays visible if memory or storage runs low.
+- Tap either side of a comic, magazine or PDF to turn pages in the selected reading direction. Tap the center for controls. For regular photos, enable **Tap photo sides to switch** in photo browsing settings.
+- The scene importer simplifies and merges complex geometry to preserve walls and furniture. It scales scenes automatically and allows manual adjustments from 0.01× to 100×.
 - Crop scene decorations and soften their edges without changing the original file. Convert opaque pictures to stereo with 10%–200% strength, saved per scene.
 - Hold grip and trigger and push the stick up to play at 1.5×, 2× (default) or 3×. Release to resume normal speed. Set intro and credit skips separately for a folder or season, up to five minutes each.
 - Install Firefox extensions from the browser toolbar after reviewing permissions. Some desktop extensions are incompatible. Private windows leave no history and clear their cookies and sign-ins when the last private window closes.
@@ -140,7 +146,7 @@ Minimum compatibility targets are **Quest 2** and **PICO Neo3**. Source/build co
 - Media-server poster hover previews and optional automatic animated-cover playback; VR180/360° zoom out to about 0.25× and an imported scene capacity of 256.
 
 - Spatial reading for compatible EPUB, MOBI, AZW3, TXT and PDF from local, SMB, cloud and DLNA sources, with controller/hand page turns, bookmarks, search, read-aloud, typography and per-book reading time. See [reading source scope](docs/BOOK_SOURCE.md).
-- New profiles start in Christmas Cabin. Watch the snow, play music, arrange gifts and adjust the screen. Wizard’s Attic has 12 redesigned rooms, starting with Clocktower Observatory. Existing scene choices are retained. [Scene assets](docs/EXTERNAL_RESOURCES.md) are supplied separately.
+- New profiles start on the **Santorini Terrace**. Move the screen, switch between dusk and night, or toggle pool reflections. Find Christmas Cabin on the second page. Watch the snow, play music, arrange gifts and adjust the screen. Wizard’s Attic has 12 redesigned rooms, starting with Clocktower Observatory. Existing scene choices are retained. [Scene assets](docs/EXTERNAL_RESOURCES.md) are supplied separately.
 - Play songs from library folders, add several songs to playlists, and filter Favorites by books or music.
 - Screen-adjustment ground grids, interpolation frame-rate readouts, and independent cloud-account browsing and cancellation.
 - Offline experience-folder implementation; demo videos, photos and sample books are separate assets. See [external resources](docs/EXTERNAL_RESOURCES.md).
@@ -225,7 +231,7 @@ Minimum compatibility targets are **Quest 2** and **PICO Neo3**. Source/build co
 - Expanded still/animated image formats and camera RAW, plus Emby/Jellyfin photo albums; see [format and decoder scope](docs/IMAGE_FORMATS.md).
 - Browser region focus and in-headset cloud login windows, PGS tint choices, optional VR gauges and a credited Milky Way panorama.
 - Video 3D boost up to 250% in the playback controls, optional background retention during passthrough and frame-preserving mode changes.
-- ZipDepth video 2D-to-3D with Layered fill/Stretch edges choices, shot-aware depth stabilization, linear strength and a 50% recommendation. Layered fill also supports photos; still-photo depth stays independent. See [model preparation](docs/MODELS.md).
+- Video and web 2D-to-3D use the Thru3D depth model by default. Switch to ZipDepth for landscapes or interiors. Both support layered fill, edge stretching and stabilization within a shot. Photos use separate models. See [model preparation](docs/MODELS.md).
 - Portrait passthrough for compatible flat stereo videos, continuous photo portrait navigation and stable stereo-photo page transitions.
 - A separate Bilibili Play (Beta) route using the current logged-in browser session and observed media requests; account, site and format limits apply.
 - Supported unencrypted DVD ISOs and local or SMB DVD-Video folders with title/chapter selection and controller-ray disc menus; pinned source recipes and limits are in [disc playback](docs/BLURAY.md).
@@ -300,14 +306,14 @@ Minimum compatibility targets are **Quest 2** and **PICO Neo3**. Source/build co
 - Alpha passthrough quality/frame-rate controls, edge feather/shrink and global model-size selection, with automatic eye-buffer Alpha fallback on unsupported headsets.
 - Thumbstick target preview with return-to-center seeking, passive seek/buffering feedback and optional 360-degree half-turn/previous/next combinations.
 - Independently oriented playback panels and grouped library placement, with explicit head following retained.
-- Source-dependent opt-in file management, multi-select deletion, rename preview/confirmation and matching-basename companion updates, including 115 Open file/folder renaming.
+- Source-dependent opt-in file management, multi-select deletion, rename preview/confirmation and matching-basename companion updates, including 115 Open file/folder renaming. Select all matching files eligible for deletion in the current folder. Cloud selections cover loaded files only. Hold for two seconds to confirm a batch deletion and stop it at any time.
 
 - Per-video selection of built-in Alpha masks for compatible full side-by-side fisheye videos, separate from AI portrait passthrough.
 - Remembered main-library viewing distance, with app/system recentering toward your current gaze.
 
 - Video, photo and folder favorites, source-folder navigation, batch record removal and undo without deleting original media.
 - Playback-history privacy choices (all/local only/none), plus optional encrypted favorites with a four-digit PIN and configurable automatic locking.
-- Read-only FAT32/exFAT/NTFS USB playback on supported drives and partitions, with a global action to stop this app's USB access.
+- With file management enabled, rename files or permanently delete files and folders on system-mounted USB drives. You may need to grant access again. FAT32, exFAT and NTFS drives opened directly by the player remain read-only.
 - Source-recommended stereo offsets and capture-FOV matching for spatial media with valid metadata.
 - Controller rays outside menus, idle hiding and trigger corner-resizing for flat videos; adjustable thumbstick picture-size/immersive-zoom controls.
 

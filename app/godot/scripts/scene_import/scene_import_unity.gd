@@ -5,6 +5,7 @@ extends RefCounted
 ## The scene's realtime lights are worked out in the same shader, the way Unity's built-in
 ## pipeline does in gamma space, rather than handed to the engine as lights.
 const Layout := preload("res://scripts/scene_import/scene_import_layout.gd")
+const Data := preload("res://scripts/scene_import/scene_mesh_data.gd")
 const CONTAINER_MAGIC := "T3DSCENE"
 const MAX_JSON_BYTES := 64 * 1024 * 1024
 const FORMATS := {
@@ -452,12 +453,15 @@ func _arrays(surface: Dictionary, shaded: bool) -> Array:
 ## `materials` pairs with `surfaces`; an empty list builds bare collision geometry.
 func _mesh(surfaces: Array, materials: Array, lightmap: int) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
+	var kept: Array[Array] = []
 	for index in surfaces.size():
 		var arrays := _arrays(_item("surfaces", surfaces[index]), not materials.is_empty())
 		if arrays.is_empty(): continue
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		kept.append(arrays)
 		if not materials.is_empty():
 			mesh.surface_set_material(mesh.get_surface_count() - 1, _material(materials[index], lightmap, arrays[Mesh.ARRAY_TEX_UV2] != null))
+	mesh.set_meta(Data.HELD, kept) # Until the scene is read (scene_mesh_data.gd).
 	return mesh if mesh.get_surface_count() > 0 else null
 
 func _instance(renderer: Dictionary) -> MeshInstance3D:
@@ -533,7 +537,8 @@ func _material(index: Variant, lightmap: int, has_uv2: bool) -> Material:
 		if scale is Array and offset is Array and scale.size() == 2 and offset.size() == 2:
 			material.set_shader_parameter("albedo_st", Vector4(scale[0], scale[1], offset[0], offset[1]))
 	var tint: Variant = colors.get("_Color", colors.get("_BaseColor", colors.get("_TintColor")))
-	if tint is Array and tint.size() == 4: material.set_shader_parameter("albedo_color", Color(tint[0], tint[1], tint[2], tint[3]))
+	# In the uniform's own type, or it is lost when the scene is saved (see scene_surface.gd).
+	if tint is Array and tint.size() == 4: material.set_shader_parameter("albedo_color", Vector4(tint[0], tint[1], tint[2], tint[3]))
 	if cutout: material.set_shader_parameter("alpha_cutoff", float(floats.get("_Cutoff", 0.5)))
 	var glow: Variant = colors.get("_EmissionColor")
 	if keywords.has("_EMISSION") and glow is Array and glow.size() >= 3:

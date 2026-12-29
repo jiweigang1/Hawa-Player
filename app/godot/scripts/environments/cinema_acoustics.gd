@@ -44,9 +44,10 @@ const ROOMS := {
 	Halls.VHS: ["A01", Vector3(0, 1.12, 1.95), Vector3.ZERO, 0.0]
 }
 
-static func layout(hall_id: String) -> Dictionary:
+static func layout(hall_id: String, room: Array = [], grilles: Array = []) -> Dictionary:
 	if not ROOMS.has(hall_id): return {}
-	var room: Array = ROOMS[hall_id]
+	if room.is_empty(): room = ROOMS[hall_id]
+	if grilles.is_empty(): grilles = GRILLES[hall_id]
 	var listener: Vector3 = room[1]
 	var speakers: Array[Dictionary] = []
 	if hall_id != Halls.VHS:
@@ -56,7 +57,7 @@ static func layout(hall_id: String) -> Dictionary:
 			var offset := lerpf(-.4, .4, float(i) / (channels.size() - 1))
 			var position: Vector3 = room[2] + Vector3(room[3] * offset, 0, -.35)
 			speakers.append(_source("screen_" + channels[i], position, listener))
-	for grille in GRILLES[hall_id]:
+	for grille in grilles:
 		var id: String = grille[0]
 		var mirror := Vector3(-1, 1, 1)
 		speakers.append(_source(id, grille[1], grille[2]))

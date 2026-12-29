@@ -321,12 +321,15 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun panorama_regions_close(id: Int) { if (!closed.get()) panoramaRegions.release(id) }
     // A VR photo at its own resolution on the compositor: see [PhotoDetail]. Godot's render thread.
     private val photoDetail = PhotoDetail()
-    @UsedByGodot fun photo_detail_open(id: Int, shownWidth: Int): Int {
+    @UsedByGodot fun photo_detail_open(id: Int, shownWidth: Int): Int = openPhotoDetail(id, shownWidth, null)
+    @UsedByGodot fun photo_detail_open_lens(id: Int, shownWidth: Int, fov: Int, across: Int, down: Int): Int =
+        openPhotoDetail(id, shownWidth, PhotoDetail.Lens(fov, across, down))
+    private fun openPhotoDetail(id: Int, shownWidth: Int, lens: PhotoDetail.Lens?): Int {
         if (closed.get() || !UnityScene.available()) return 0
         if (!runCatching { VideoLayerNative.compressedOffered() }.getOrDefault(false)) return 0
         val limits = runCatching { VideoLayerNative.compositorLimits() }.getOrDefault("").split(' ').mapNotNull { it.toIntOrNull() }
         if (limits.size != 3) return 0
-        return photoDetail.open(photos.lease(id) ?: return 0, limits[1], limits[2], shownWidth)
+        return photoDetail.open(photos.lease(id) ?: return 0, limits[1], limits[2], shownWidth, lens)
     }
     @UsedByGodot fun photo_detail_status(token: Int): String = photoDetail.snapshot(token)
     @UsedByGodot fun photo_detail_upload(token: Int, budgetUs: Int): Int = photoDetail.upload(token, budgetUs)
@@ -511,6 +514,8 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun seek_audio_preview(id: Int, position: Double): Boolean = musicPreview.seekTo(id, position)
     @UsedByGodot fun audio_preview_status(): String = musicPreview.status()
     @UsedByGodot fun stop_audio_preview() = musicPreview.stop()
+
+    @UsedByGodot fun set_music_surround(place: String) { musicPlayback.surround(place); musicPreview.surround(place) }
 
     private val pdfs = PdfBridge({ activity?.applicationContext }, { uri, cancel, hint ->
         if (uri.substringBefore(':') in setOf("dlna","http","https")) sources.bookSource(uri, cancel)
@@ -1204,6 +1209,12 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
         if (DepthNative.cpu != cpu) android.util.Log.i("QuestDepth", "video depth backend ${if (cpu) "cpu" else "gpu"}")
         DepthNative.cpu = cpu
     }
+    /** Which 2D->3D depth model (depth_model.gd): the project's own, or ZipDepth. As [set_depth_backend]: sessions
+     * started afterwards use it. */
+    @UsedByGodot fun set_depth_model(own: Boolean) {
+        if (DepthNative.own != own) android.util.Log.i("QuestDepth", "video depth model ${if (own) "thru3d" else "zipdepth"}")
+        DepthNative.own = own
+    }
     /** Where the matting model of AI portrait passthrough runs (matte_backend.gd): CPU threads, or the GPU.
      * Video and web sessions started afterwards use it; a running one keeps its own. */
     @UsedByGodot fun set_matte_backend(cpu: Boolean) {
@@ -1254,6 +1265,12 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun set_mpv_insv_output_width(width: Int) { if (width in 0..8192) mpv.insvWidthCap = width }
     @UsedByGodot fun get_mpv_insv_vr180(id: Int): Int = mpv.insvVr180(id)
     @UsedByGodot fun set_mpv_insv_mode(mode: Int) { mpv.insvMode = mode.coerceIn(0, 2) }
+    /** A fisheye film on the layer: layout, half-width eyes, fov degrees, span across and down (radians), pixels
+     * a degree; empty for every other picture. At once for the playing film, and for the next open. */
+    @UsedByGodot fun set_mpv_layer_lens(values: FloatArray) {
+        if (values.isNotEmpty() && (values.size != 6 || values.any { !it.isFinite() } || values[3] <= 0f || values[4] <= 0f || values[5] <= 0f)) return
+        mpv.layerLens = values.takeIf { it.isNotEmpty() }?.copyOf()
+    }
     @UsedByGodot fun set_mpv_insv_steady(enabled: Boolean) { mpv.insvSteady = enabled }
     @UsedByGodot fun set_mpv_frame_sequential(enabled: Boolean) { videoFrameSequential = enabled }
     @Volatile private var discTitle = -1
@@ -1464,6 +1481,20 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
         !closed.get() && mpv.setAudio(id, trackId, volume, muted)
     /** Stops a paused network video reading ahead, so an internet speed test has the line to itself. */
     @UsedByGodot fun set_mpv_read_hold(id: Int, hold: Boolean): Boolean = !closed.get() && mpv.setReadHold(id, hold)
+    /** Empty for plain stereo, "surround" for a ring of speakers, else a scene as scene_sound.gd describes it. */
+    @UsedByGodot fun set_mpv_surround(id: Int, place: String): Long {
+        val app = activity?.applicationContext ?: return 0
+        return if (closed.get()) 0 else mpv.setSurround(id, place, BackgroundAudioNative.earsFolder(app))
+    }
+    @UsedByGodot fun set_sound_turn(music: Boolean, x: Double, y: Double, z: Double, w: Double) {
+        if (MpvSourceNative.supported()) MpvSourceNative.setSoundTurn(music, x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat())
+    }
+    private val soundEars = SoundEars(MpvSourceNative::setSoundEars, MpvSourceNative::soundEarsKnocks)
+    /** Whose ears surround sound is made for, for everything that plays from now on; see [SoundEars]. */
+    @UsedByGodot fun set_sound_ears(whose: Int) { if (!closed.get() && MpvSourceNative.supported()) soundEars.choose(whose) }
+    /** What to try someone's ears with: asked for once, handed out once when it is ready. */
+    @UsedByGodot fun prepare_sound_ears(whose: Int) { if (!closed.get() && MpvSourceNative.supported()) soundEars.prepare(whose) }
+    @UsedByGodot fun take_sound_ears(whose: Int): ByteArray = soundEars.take(whose)
     @UsedByGodot fun mpv_file_audio_identity(id: Int): String = if (closed.get()) "" else mpv.fileAudioIdentity(id)
     @UsedByGodot fun set_mpv_file_audio(id: Int, step: Int, enhanced: Boolean): Long = if (closed.get()) 0 else mpv.setFileAudio(id, step, enhanced)
     /** Compositor cadence for layer playback: a predicted display time (OpenXR clock), the refresh
@@ -1624,6 +1655,7 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
     // Scene import.
     @UsedByGodot fun unity_scene_unpack(bundle: String, output: String, maxTexture: Int, maxSkyTexture: Int): String =
         UnityScene.run(bundle, output, maxTexture, maxSkyTexture)
+    @UsedByGodot fun scene_light(input: String, output: String): String = UnityScene.lightUp(input, output)
     @UsedByGodot fun scene_texture_etc2(rgba: ByteArray, width: Int, height: Int, alpha: Boolean): ByteArray =
         UnityScene.etc2(rgba, width, height, alpha)
     /** The same for a normal map, as EAC RG11 (Image.FORMAT_ETC2_RG11). */

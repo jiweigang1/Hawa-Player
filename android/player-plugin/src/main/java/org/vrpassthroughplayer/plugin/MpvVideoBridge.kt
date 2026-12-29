@@ -161,7 +161,9 @@ internal class MpvVideoBridge(
     @Volatile private var debugNormalDirectDisabled = false
     @Volatile var depthLayerPlatform = ""
     private fun applyDirect(handle: Long, session: Session) {
-        MpvSourceNative.setDirectKeepsCap(handle, !session.alpha)
+        // Debug builds: debug.vrpp.alpha.eye_full 1 hands Alpha the decoder's whole picture again (A/B).
+        MpvSourceNative.setDirectKeepsCap(handle, LayerAlphaPolicy.outputSize(session.alpha, session.layerAlpha,
+            InsvPreflight.firstGeneration && debugInt("debug.vrpp.alpha.eye_full", 0) != 1))
         MpvSourceNative.setDirect(handle, direct(session))
         MpvSourceNative.setOrdered(handle, ordered(session))
     }
@@ -509,6 +511,9 @@ internal class MpvVideoBridge(
     fun captureAudioFlush(id: Int){sessions[id]?.host?.narration?.captureFlush()}
     /** User setting: decoded color width cap for sources opened from now on (0 = source size). */
     @Volatile var outputWidthCap = 0
+    /** The film is a fisheye one shown on the sphere layer: how the layer copy unrolls it (LayerCopy.lensSize's
+     * values), or null. Godot sets it before an open and when the angle or the layout changes. */
+    @Volatile var layerLens: FloatArray? = null
     /** The same for Insta360 panoramas: Auto leaves them their detail on every headset (0 = the lenses' own). */
     @Volatile var insvWidthCap = 0
     /** Picture quality mode for the files opened next: plain layer playback goes through the layer copy,
@@ -1001,7 +1006,7 @@ internal class MpvVideoBridge(
                                         windowDegrees = debugInt("debug.vrpp.layer.window", 0).coerceIn(0, 180).toFloat(),
                                         budgetMs = debugInt("debug.vrpp.layer.budget", (LayerCopy.DEFAULT_BUDGET_MS * 10).toInt()).coerceIn(10, 200) / 10.0,
                                         tint = debugInt("debug.vrpp.layer.tint", 0) == 1, viewProbe = host.viewProbe && film == null,
-                                        insv = film?.handle ?: 0L, insvWidth = host.insvWidth)
+                                        insv = film?.handle ?: 0L, insvWidth = host.insvWidth, lens = { if (film == null) layerLens else null })
                                         .also { it.keepFrames = host.alphaLayer; it.speed = host.speed }
                                 }.onFailure { android.util.Log.w("QuestPlayer", "Layer copy unavailable", it) }.getOrNull()
                                 check(film == null || !host.layer || host.copy != null) { "Insta360 panorama needs the layer copy" }
@@ -1284,6 +1289,11 @@ internal class MpvVideoBridge(
         val session = sessions[id] ?: return 0
         if (!active(session) || session.host.handle <= 0) return 0
         return MpvSourceNative.setFileAudio(session.host.handle, step, enhanced)
+    }
+    fun setSurround(id: Int, place: String, folder: String): Long {
+        val session = sessions[id] ?: return 0
+        if (!active(session) || session.host.handle <= 0) return 0
+        return MpvSourceNative.setSurround(session.host.handle, place, folder)
     }
     fun setAudioDelay(id: Int, seconds: Double): Boolean {
         if (!seconds.isFinite() || seconds !in -10.0..10.0) return false
@@ -2239,6 +2249,7 @@ internal class MpvVideoBridge(
         try {
             if (!session.host.stepping && !session.cadence.due(frame.timestampNs, alphaRateLimit)) return
             val width = frame.width; val height = frame.height
+            if (LayerCopy.exceedsSlots(width, height)) return // Godot turns Alpha off for this film at its first picture
             check(!session.stereo || (if (session.topBottom) height else width) % 2 == 0)
             val eyeWidth = if (session.stereo && !session.topBottom) width / 2 else width
             val eyeHeight = if (session.topBottom) height / 2 else height
@@ -2294,7 +2305,10 @@ internal class MpvVideoBridge(
      * mixed with [next] by [weight] for a frame between the two. */
     private fun showLayerMask(session: Session, token: Long, pair: JSONObject, next: LayerMaskSchedule.Mask<JSONObject>? = null, weight: Float = 0f) {
         val layout = if (!session.stereo) 0 else if (session.topBottom) 2 else 1
-        val width = pair.getInt("width"); val height = pair.getInt("height")
+        // A lens film shows unrolled: its mask too, at the shown picture's proportions.
+        val lens = layerLens?.takeIf { session.host.copy != null }
+        val shown = lens?.let { LayerCopy.lensSize(pair.getInt("width"), pair.getInt("height"), it, session.host.maxWidth) }
+        val width = shown?.first ?: pair.getInt("width"); val height = shown?.second ?: pair.getInt("height")
         // An ROI window puts the model's pixels on a small part of the frame: a coarse mask swapchain blurred
         // its edges into a halo of the video's background. 2048 per eye keeps the model's detail.
         // The memory saver keeps 1536 per eye: the RGBA swapchain is 100 MB at 4096 x 2048 x 3 images.
@@ -2312,7 +2326,8 @@ internal class MpvVideoBridge(
             val drawn = VideoLayerNative.drawMask(MASK_SLOT, RenderBridgeNative.alphaTexture(session.renderer, token), rect, layout,
                 session.dims[0], session.dims[1], edge[0], edge[1],
                 next?.let { RenderBridgeNative.alphaTexture(session.renderer, it.token) } ?: 0, nextRect, weight,
-                field?.data, field?.width ?: 0, field?.height ?: 0, field?.id ?: 0L)
+                field?.data, field?.width ?: 0, field?.height ?: 0, field?.id ?: 0L,
+                lens?.let { floatArrayOf(it[1], it[2], it[3], it[4], pair.getInt("width").toFloat(), pair.getInt("height").toFloat()) })
             if (VideoLayerNative.releaseImage(MASK_SLOT, false) && drawn) {
                 VideoLayerNative.maskDrawn()
                 if (BuildConfig.RVM_DISTILL_AB) {

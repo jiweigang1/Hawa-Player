@@ -1,7 +1,7 @@
 extends RefCounted
 ## One request at a time per worker, and for films a second one that is already on its way. The render thread
 ## never waits for a model run.
-const MODES := ["matte","rvm","depth","photo-fast","photo-quality","photo-matte","panorama","ja","zh","en","de","es","ar",
+const MODES := ["p512","matte","rvm","depth","photo-fast","photo-quality","photo-matte","panorama","ja","zh","en","de","es","ar",
 	"sense-en","sense-zh","sense-ja","sense-ko","sense-yue","thumbnail","picture","clip","moss"]
 var task: Thread
 var child := {}
@@ -19,6 +19,9 @@ var timestamp := 0
 var verified := false
 var patient := false # Something else serves meanwhile, so a slow start may take its time.
 var film := false
+## Which depth model turns flat pictures into 3D (depth_model.gd), one choice for videos, pages and desktops.
+static var depth_model := "thru3d"
+var _depth_model := ""
 var after := Callable() # Work on an answer that belongs on the same thread. Returns what to add to it.
 var _following := {}
 var _turn := Mutex.new()
@@ -65,7 +68,10 @@ func _close() -> void:
 func _policy() -> bool: return force_cpu or OS.get_environment("THRU3D_PCVR_AI").to_lower()=="cpu"
 
 ## False: what runs now is for something else and has to go first.
-func keeps(wanted: String) -> bool: return mode.is_empty() or (mode==wanted and _policy()==_requested_cpu)
+func keeps(wanted: String) -> bool: return mode.is_empty() or (mode==wanted and _policy()==_requested_cpu and (mode!="depth" or _depth_model==depth_model))
+
+## What the driver compiled is remembered by model (vision.gd): the two depth models are two compiles.
+static func ready_name(name: String) -> String: return "depth-thru3d" if name=="depth" and depth_model=="thru3d" else name
 
 ## A processor worker started to stand in takes the place of a graphics card that never answered.
 func take_over() -> void:
@@ -78,18 +84,19 @@ func stop() -> void:
 	mode = ""
 
 func send(wanted: String, body: PackedByteArray, flags: int, pts: int, behind := false) -> bool:
-	if (full() if behind else busy()) or wanted not in MODES or body.size()>{"photo-quality":518*518*4,"matte":2*512*512*4,"rvm":2*512*512*4,"panorama":1036*518*4}.get(wanted,1048576): return false
+	if (full() if behind else busy()) or wanted not in MODES or body.size()>{"photo-quality":518*518*4,"matte":2*512*512*4,"p512":2*512*512*4,"rvm":2*512*512*4,"panorama":1036*518*4}.get(wanted,1048576): return false
 	var request_cpu := _policy()
 	if not keeps(wanted) or mode.is_empty():
 		stop()
 		mode = wanted
 		_requested_cpu = request_cpu
 		cpu = request_cpu
+		_depth_model = depth_model
 	if child.is_empty():
 		if not available(): return false
 		var exe := program().get_base_dir().path_join("Thru3D-Film.exe") if film else program()
 		if wanted=="moss": exe = program().get_base_dir().path_join("Thru3D-Speech.exe")
-		child = preload("res://pcvr/children.gd").start(exe,PackedStringArray([mode,"cpu" if cpu else "auto"]))
+		child = preload("res://pcvr/children.gd").start(exe,PackedStringArray(["depth-zip" if mode=="depth" and _depth_model=="zipdepth" else mode,"cpu" if cpu else "auto"]))
 		if child.is_empty(): return false
 		started = Time.get_ticks_msec()
 	var request := PackedByteArray()
@@ -142,7 +149,7 @@ static func _ask(pipe: FileAccess, request: PackedByteArray, verify: String) -> 
 func _timeout_ms() -> int:
 	if mode=="clip": return 1800000
 	if film or mode in ["moss","photo-quality","panorama"]: return 60000
-	if mode in ["depth","matte","rvm","photo-fast","photo-matte"] and not verified: return 150000 if patient else 45000
+	if mode in ["depth","matte","p512","rvm","photo-fast","photo-matte"] and not verified: return 150000 if patient else 45000
 	return 15000
 
 func poll() -> Dictionary:
@@ -163,7 +170,7 @@ func poll() -> Dictionary:
 		_following = {}
 	if reply.is_empty():
 		_close()
-		var fall: bool = mode in ["matte","rvm","depth","photo-fast","photo-quality","photo-matte","panorama"] and not cpu
+		var fall: bool = mode in ["matte","p512","rvm","depth","photo-fast","photo-quality","photo-matte","panorama"] and not cpu
 		if fall: cpu = true
 		if asked!=epoch: return {}
 		return {"retry":true} if fall else {"error":true}

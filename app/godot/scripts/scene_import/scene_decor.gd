@@ -13,7 +13,7 @@ const Platform := preload("res://scripts/scene_import/scene_import_platform.gd")
 const ModelAnimation := preload("res://scripts/model_viewer/model_animation.gd")
 const FrozenPose := preload("res://scripts/model_viewer/model_pose_snapshot.gd")
 ## The scenes with their own things to hold and their own load to carry.
-const BUILTIN_SCENES := ["cinema", "private_beach", "galaxy_concert", "magic_cottage", "christmas_cabin"]
+const BUILTIN_SCENES := ["cinema", "private_beach", "galaxy_concert", "aegean_terrace", "magic_cottage", "christmas_cabin"]
 const THUMBNAIL_SIZE := Vector2i(384, 216)
 ## A render layer the card camera alone sees (the scene importer's own is 1 << 19).
 const THUMBNAIL_LAYER := 1 << 18
@@ -696,6 +696,9 @@ func rename(id: String, title: String) -> bool:
 ## A scene left the scene library: what stood in it goes too.
 func forget_scenes(ids: Array) -> void:
 	for id in ids: library.forget_place("scene:" + str(id))
+
+func rescale_scene(id: String, ratio: float) -> void:
+	library.rescale_place("scene:" + id, ratio)
 
 ## A model becomes the scene itself: its file joins My scenes and opens.
 func enter(id: String) -> bool:

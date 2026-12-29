@@ -39,6 +39,7 @@ vec2 place(int n, vec3 v) {
     static constexpr const char* kVertex = R"(
 uniform highp sampler2D seam;
 uniform mat3 view;
+uniform float ends;
 uniform bool flip, aligned;
 uniform ivec3 net; // columns, rows, first row
 out vec4 where;
@@ -47,7 +48,7 @@ void main() {
     vec2 at = vec2(gl_VertexID >> 1, net.z + gl_InstanceID + (gl_VertexID & 1)) / vec2(net.xy);
     gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);
     if (flip) at.y = 1.0 - at.y;
-    float longitude = (at.x * 2.0 - 1.0) * 3.14159265359, latitude = (0.5 - at.y) * 3.14159265359;
+    float longitude = (at.x * 2.0 - 1.0) * ends, latitude = (0.5 - at.y) * 3.14159265359;
     float level = cos(latitude);
     vec3 v = view * vec3(level * sin(longitude), -sin(latitude), level * cos(longitude));
     vec3 seen[2] = vec3[2](v, v);
@@ -56,7 +57,9 @@ void main() {
     if (aligned && near > 0.0) {
         float around = atan(v.y, v.x) / 6.28318530718, across = length(v.xy);
         vec4 found = textureLod(seam, vec2(around, 0.25), 0.0);
-        haze.rgb = textureLod(seam, vec2(around, 0.75), 0.0).rgb * near * 0.5;
+        vec4 rest = textureLod(seam, vec2(around, 0.75), 0.0);
+        haze.rgb = rest.rgb * near * 0.5;
+        dim.w /= max(rest.a, 1.0);
         dim.rgb = exp(found.gba * near * -0.5);
         for (int n = 0; n < 2; ++n) {
             bool own = n == 0 ? v.z > 0.0 : v.z < 0.0;
@@ -66,7 +69,7 @@ void main() {
     }
     where = vec4(place(0, seen[0]), place(1, seen[1]));
 })";
-    // The seam is the first lens's 90 degree ring, 2 degrees wide. Outside it only one picture is read, and away from
+    // The seam is the first lens's 90 degree ring, 2 degrees wide, wider where the pictures disagree. Outside it only one picture is read, and away from
     // it that is all: this runs 1.5 billion times a second for 50 pictures of 7680x3840.
     static constexpr const char* kFragment = R"(
 uniform mediump samplerExternalOES first, second;
@@ -298,8 +301,9 @@ public:
     }
     // `half`: both lenses are in `first`, side by side; -1 no, 0 the first lens on the left, 1 on the right.
     // Without `second` its side of the sphere stays black. Finishes its reads of the buffers before returning.
+    // `spare`: columns at either end past the full circle, for a compositor layer (WRAP_INSET, video_layer.gd).
     bool draw(const LensNumbers lens[2], const Matrix& view, const Source& first, const Source* second, int half,
-              GLuint framebuffer, int width, int height, bool flip) {
+              GLuint framebuffer, int width, int height, bool flip, int spare) {
         while (glGetError() != GL_NO_ERROR) {}
         if (!first.buffer || !ready()) return false;
         bool ok;
@@ -315,6 +319,7 @@ public:
                 glUniform1i(at("flip"), flip); glUniform1i(at("pair"), pair);
                 glUniform1i(at("seam"), 2); glUniform1i(at("aligned"), aligned && pair && table);
                 glUniformMatrix3fv(at("view"), 1, GL_TRUE, rows);
+                glUniform1f(at("ends"), static_cast<float>(M_PI * width / std::max(width - 2 * spare, 1)));
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_2D, table);
                 glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);

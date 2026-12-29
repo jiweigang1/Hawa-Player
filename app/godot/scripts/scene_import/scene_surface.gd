@@ -11,6 +11,8 @@ extends RefCounted
 ## The work is done in two steps, around the textures being shrunk and compressed: `prepare` reads
 ## the source and settles what each material is, `finish` replaces it.
 const Audit := preload("res://scripts/scene_import/scene_import_audit.gd")
+const Data := preload("res://scripts/scene_import/scene_mesh_data.gd")
+const Light := preload("res://scripts/scene_import/scene_light.gd")
 const STUDIO := "res://environments/model_light/studio.res"
 ## What `prepare` leaves on a material for `finish`.
 const RECIPE := &"scene_surface"
@@ -57,6 +59,7 @@ static func ensure_globals() -> void:
 	_studio.create_from_images(faces)
 	RenderingServer.global_shader_parameter_add("scene_studio", RenderingServer.GLOBAL_VAR_TYPE_SAMPLERCUBE, _studio)
 	RenderingServer.global_shader_parameter_add("scene_studio_turn", RenderingServer.GLOBAL_VAR_TYPE_VEC2, Vector2(1, 0))
+	RenderingServer.global_shader_parameter_add("scene_room", RenderingServer.GLOBAL_VAR_TYPE_MAT4, Projection.IDENTITY)
 
 ## The studio turns with the scene the viewer is in: snap turns move the scene, and reflections
 ## left behind would slide over everything.
@@ -299,7 +302,7 @@ static func _weights(items: Array[Dictionary]) -> Dictionary:
 ## Close enough from some hundreds of its triangles.
 static func _area(mesh: Mesh, surface: int) -> float:
 	if not mesh is ArrayMesh or mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES: return 0.0
-	var arrays: Array = mesh.surface_get_arrays(surface)
+	var arrays := Data.arrays(mesh, surface)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var corners: Variant = arrays[Mesh.ARRAY_INDEX]
 	var indexed: bool = corners != null and not corners.is_empty()
@@ -365,7 +368,7 @@ static func _spots(items: Array[Dictionary], material: BaseMaterial3D, uv: Strin
 		if mesh == null: continue
 		for surface in mesh.get_surface_count():
 			if _worn(item.node, mesh, surface) != material or mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES: continue
-			var arrays := mesh.surface_get_arrays(surface)
+			var arrays := Data.arrays(mesh, surface)
 			var uvs := PackedVector2Array()
 			if uv in ["UV", "UV2"]:
 				var plain: Variant = arrays[Mesh.ARRAY_TEX_UV if uv == "UV" else Mesh.ARRAY_TEX_UV2]
@@ -440,7 +443,7 @@ static func _unwrapped(items: Array[Dictionary], material: BaseMaterial3D) -> bo
 		if mesh == null: continue
 		for surface in mesh.get_surface_count():
 			if _worn(item.node, mesh, surface) != material: continue
-			var uvs: Variant = mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV]
+			var uvs: Variant = Data.arrays(mesh, surface)[Mesh.ARRAY_TEX_UV]
 			if uvs == null or uvs.is_empty(): return false
 			for uv: Vector2 in uvs:
 				if not once.has_point(uv * Vector2(material.uv1_scale.x, material.uv1_scale.y) + Vector2(material.uv1_offset.x, material.uv1_offset.y)): return false
@@ -467,12 +470,14 @@ static func finish(items: Array[Dictionary], gltf: bool) -> int:
 			var spot := [mesh, surface]
 			if not painted.has(spot): painted[spot] = (gltf or source.albedo_texture == null) and _painted(mesh, surface)
 			var bumpy: bool = source.normal_texture != null and mesh is ArrayMesh and mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TANGENT
-			var key := [source, painted[spot], bumpy]
-			if not made.has(key): made[key] = _make(source, painted[spot], bumpy, shaders)
+			# Drawn lines face nowhere: there is no light on them, only their own colour.
+			var flat: bool = mesh is ArrayMesh and not (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_NORMAL)
+			var key := [source, painted[spot], bumpy, flat]
+			if not made.has(key): made[key] = _make(source, painted[spot], bumpy, shaders, flat)
 			if node is MeshInstance3D and node.get_surface_override_material(surface): node.set_surface_override_material(surface, made[key])
 			else: mesh.surface_set_material(surface, made[key])
 		if node is MeshInstance3D and node.material_override is BaseMaterial3D and node.material_override.has_meta(RECIPE):
-			var key := [node.material_override, false, false]
+			var key := [node.material_override, false, false, false]
 			if not made.has(key): made[key] = _make(node.material_override, false, false, shaders)
 			node.material_override = made[key]
 	return made.size()
@@ -480,7 +485,7 @@ static func finish(items: Array[Dictionary], gltf: bool) -> int:
 ## Vertex colours that are there to be seen: an all-black set is a leftover of some other use.
 static func _painted(mesh: Mesh, surface: int) -> bool:
 	if not mesh is ArrayMesh or not (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR): return false
-	var colours: Variant = mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
+	var colours: Variant = Data.arrays(mesh, surface)[Mesh.ARRAY_COLOR]
 	if colours == null or colours.is_empty(): return false
 	for index in range(0, colours.size(), maxi(colours.size() / 4096, 1)):
 		var colour: Color = colours[index]
@@ -507,10 +512,13 @@ static func _set_name(recipe: Dictionary, name: String) -> String:
 static func _channel(channel: int) -> String:
 	return ["r", "g", "b", "a"][channel] if channel < 4 else "g"
 
-static func _make(source: BaseMaterial3D, painted: bool, bumpy: bool, shaders: Dictionary) -> ShaderMaterial:
+static func _make(source: BaseMaterial3D, painted: bool, bumpy: bool, shaders: Dictionary, flat: bool = false) -> ShaderMaterial:
 	var recipe: Dictionary = source.get_meta(RECIPE)
-	var kind: String = recipe.kind
-	var values := {"level": Vector4(1, 1, 1, 0), "albedo_color": source.albedo_color}
+	var kind: String = UNLIT if flat else recipe.kind
+	# A Vector4, as the uniform is: when a material is saved, the engine throws away a value whose type
+	# is not the uniform's own, and a cached scene came back with every plain colour white.
+	var colour := source.albedo_color
+	var values := {"level": Vector4(1, 1, 1, 0), "albedo_color": Vector4(colour.r, colour.g, colour.b, colour.a)}
 	var uniforms := ""
 	var sampled := {}
 	var filter := "filter_nearest_mipmap" if source.texture_filter in [BaseMaterial3D.TEXTURE_FILTER_NEAREST, BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS, BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC] else "filter_linear_mipmap"
@@ -543,6 +551,7 @@ static func _make(source: BaseMaterial3D, painted: bool, bumpy: bool, shaders: D
 		if not code.contains(spare[0]): continue
 		uniforms += "varying vec4 %s;\n" % spare[0]
 		vertex += "\t%s = %s;\n" % spare
+	if kind == LIT: vertex += ROOM_VERTEX
 	if not vertex.is_empty(): vertex = "void vertex() {\n%s}\n" % vertex
 
 	var see_through: bool = recipe.see_through > 0.01 and kind == LIT
@@ -606,6 +615,7 @@ static func _make(source: BaseMaterial3D, painted: bool, bumpy: bool, shaders: D
 			code += "\tEMISSION = %s;\n" % _output("rolled_off(shown)")
 	var text := HEADER.replace("MODES", ", ".join(modes)) + uniforms
 	if kind != UNLIT: text += STUDIO_CODE.replace("LAST_LEVEL", "%.1f" % (_levels - 1)).replace("DIFFUSE_LIGHT", _diffuse_code())
+	if kind == LIT: text += Light.DECLARATIONS
 	text += vertex + "void fragment() {\n" + code + "}\n"
 	if not shaders.has(text):
 		shaders[text] = Shader.new()
@@ -615,6 +625,7 @@ static func _make(source: BaseMaterial3D, painted: bool, bumpy: bool, shaders: D
 	material.resource_name = source.resource_name
 	material.render_priority = source.render_priority
 	material.set_meta(KIND, kind)
+	if source.has_meta(Light.NOTE): material.set_meta(Light.NOTE, source.get_meta(Light.NOTE))
 	for name in values: material.set_shader_parameter(name, values[name])
 	return material
 
@@ -674,15 +685,37 @@ const LIT_BODY := """	vec3 turn_x = dFdx(normal), turn_y = dFdy(normal);
 	vec3 head_on = mix(glint.rgb, paint, metal);
 	vec3 mirrors = head_on * split.x + split.y;
 	mirrors *= 1.0 + head_on * (1.0 / (split.x + split.y) - 1.0);
+#ifdef ROOM_LIT
+	mat3 to_room = mat3(scene_room) * mat3(INV_VIEW_MATRIX);
+	vec3 room_body = normalize(to_room * body), room_normal = normalize(to_room * normal);
+	vec3 leans;
+	vec3 soft = room_light(room_spot + room_body * (dot(abs(room_body), vec3(1.0)) * room_from.w), leans);
+	float sunny = dot(room_body, sun_to.xyz) > 0.0 ? max(dot(room_normal, sun_to.xyz), 0.0) : 0.0;
+	if (sunny > 0.0) sunny *= sun_there(room_spot + room_body * 0.02);
+	// The picture is of the room of the entry: a dark place elsewhere mirrors less.
+	float near_as_bright = clamp(dot(soft, vec3(0.6, 1.2, 0.2)), 0.1, 1.0);
+	vec3 gloss = mirrors * (room_seen(normalize(to_room * reflect(-VIEW, normal)), rough) * (open * near_as_bright) + sun_colour * (sunny * sun_glare(room_normal, normalize(to_room * VIEW), rough))) * unlit_by_itself;
+	vec3 matte = paint * (1.0 - metal) * (1.0 - mirrors) * ((soft * max(1.0 + 2.0 * dot(leans, room_normal), 0.12) * open + sun_colour * sunny) * unlit_by_itself);
+#else
 	vec3 gloss = mirrors * (studio_seen(in_studio(reflect(-VIEW, normal), INV_VIEW_MATRIX), max(rough, mirror.y * (1.0 - 0.6 * metal))) * level.y * mix(mirror.x, 1.0, metal) * open * unlit_by_itself);
 	vec3 matte = paint * (1.0 - metal) * (1.0 - mirrors) * (mix(1.0, studio_light(in_studio(normal, INV_VIEW_MATRIX)), level.w) * level.x * open * unlit_by_itself);
+#endif
 	ALBEDO = to_display(paint);
 	METALLIC = metal;
 	ROUGHNESS = rough;
 """
 const COAT_BODY := """	float coated = coat * (0.04 + 0.96 * pow(1.0 - clamp(abs(dot(body, VIEW)), 0.0, 1.0), 5.0));
 	matte *= 1.0 - coated;
+#ifdef ROOM_LIT
+	gloss = gloss * (1.0 - coated) + room_seen(normalize(to_room * reflect(-VIEW, body)), coat_roughness) * (coated * open * near_as_bright);
+#else
 	gloss = gloss * (1.0 - coated) + vec3(coated * studio_seen(in_studio(reflect(-VIEW, body), INV_VIEW_MATRIX), max(coat_roughness, mirror.y)) * level.y * mirror.x * open);
+#endif
+"""
+## Where on the scene a point is, whatever way the scene has been turned: its light is laid out there.
+const ROOM_VERTEX := """#ifdef ROOM_LIT
+	room_spot = (scene_room * (MODEL_MATRIX * vec4(VERTEX, 1.0))).xyz;
+#endif
 """
 ## Glass keeps its reflections however clear it is.
 const GLASS_BODY := """	float glare = clamp(max(gloss.r, max(gloss.g, gloss.b)), 0.0, 1.0);

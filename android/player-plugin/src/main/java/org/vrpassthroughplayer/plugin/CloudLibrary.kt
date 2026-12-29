@@ -256,10 +256,10 @@ internal object CloudLibrary {
             .put("cloud_id", data.optString("id")).put("sort_orders", sortOrders(account.getString("provider")))
             .put("kind", MediaKinds.fileNameKind(name)).put("uri", if (data.getBoolean("is_dir")) "" else CloudPaths.uri(full))
     }
-    private fun sourceOnly(provider: String) = CloudDrive.isWebSession(provider) ||
-        provider in setOf(CloudDrive.OPEN123, CloudDrive.THUNDER, CloudDrive.GUANGYA, CloudDrive.PIKPAK)
+    private fun sourceOnly(provider: String) = provider == CloudDrive.GUANGYA
     fun sortOrders(provider: String): JSONArray {
         if (sourceOnly(provider)) return JSONArray(listOf("source"))
+        if (CloudDrive.namedByCore(provider)) return JSONArray(CloudSortedPages.NAME_ORDERS + "source")
         val orders = (CloudSortedPages.ORDERS + "source").filter { provider != CloudDrive.QUARK || !it.startsWith("size_") }.toMutableList()
         if (provider == CloudDrive.CLIENT115) orders.addAll(CloudSortedPages.CREATION_ORDERS)
         if (provider == CloudDrive.WEBDAV) return JSONArray(orders + orders.map { "mixed_$it" })
@@ -267,7 +267,8 @@ internal object CloudLibrary {
         return JSONArray(orders)
     }
     fun effectiveOrder(provider: String, order: String): String =
-        if (sourceOnly(provider) || (CloudDrive.direct115(provider) && order == "mixed_source")) "source"
+        if (sourceOnly(provider) || (CloudDrive.direct115(provider) && order == "mixed_source") ||
+            CloudDrive.namedByCore(provider) && order !in CloudSortedPages.NAME_ORDERS) "source"
         else if (provider == CloudDrive.QUARK && order.startsWith("size_")) "name_asc" else order
 
     fun browse(path: String, refresh: Boolean, offset: Int = 0, http: CloudTransport = CloudHttp, order: String = "", folderId: String = "", subtitlesOnly: Boolean = false, requestedSize: Int = CloudDrive.PAGE_SIZE): JSONObject = safe {
@@ -308,7 +309,7 @@ internal object CloudLibrary {
                 if (identity(credentials(id)) != identity(account)) throw CloudFailure("cloud_login_required")
                 if (Thread.currentThread().isInterrupted || (http as? CloudCancellation)?.cancelled == true) throw CloudFailure()
                 if (!subtitlesOnly) playbackPages.replace(id, identity(account), remote, page.files,
-                    offset == 0 && page.nextOffset < 0 && skippedRows == 0, folderId)
+                    offset == 0 && page.nextOffset < 0 && skippedRows == 0, folderId, offset, actualOrder, refresh)
             }
             // Within the page: what belongs to a file on another page stays in sight.
             val left = page.files.filter { !it.folder }.map { it.name }.let { InsvPreflight.hidden(it) + MediaKinds.macCompanions(it) }
