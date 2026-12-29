@@ -3719,28 +3719,28 @@
   "local_assets": [
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavcodec.so",
-      "bytes": 12575464,
-      "sha256": "960437a5e9d28c1195818373ecade1a64e58e50776b9b5ec8d18212f6f64ff34"
+      "bytes": 12575832,
+      "sha256": "35736756a378efc0f9401e8161144e9597aa5dda8e094250f6adda48efbeb8d2"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavdevice.so",
       "bytes": 9328,
-      "sha256": "73e2ef561ddddfba23e1b9c7035d0a377ff4fe969e16fc673372f934bb57cb40"
+      "sha256": "072a3039009f13521d6c06c0fe134241e62199b94fc390f0b9725d4f94a58262"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavfilter.so",
-      "bytes": 4303584,
-      "sha256": "c1297ccb461edd7a4e6493940fb4152610affaa85c03022632c8aed7c5bb4770"
+      "bytes": 4303744,
+      "sha256": "1d3bb298772a0b52917a9f2bd9e61df056c4dc2f48282385346ad7baabf67bf2"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavformat.so",
-      "bytes": 3951408,
-      "sha256": "3867dbbeef4ef18d2d2d0793e6b570e0432d708437520ecdc6b82d444917059c"
+      "bytes": 4618688,
+      "sha256": "9e7b0cde962ebe83772bc005192df3a8fd81e7782de8b25c6b72d90cbc878188"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libavutil.so",
-      "bytes": 740456,
-      "sha256": "41527224301b13c6285654ef7e16e92f06205f5ea9124fc69b7ef360e4eea27e"
+      "bytes": 740488,
+      "sha256": "0d0116597cddf7a9231305491502410d8c1a777f5b22b6cf397d892790182004"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libmoonshine.so",
@@ -3749,18 +3749,18 @@
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libmpv.so",
-      "bytes": 8288560,
-      "sha256": "efc76d9a570b932abdbe0578409d33545b80e665f3ef3066dccc4f9822a714b9"
+      "bytes": 8288776,
+      "sha256": "06debdfa70067b4e41422323675a895667167ff5a78264c5b571f9050fbc3423"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libswresample.so",
-      "bytes": 100800,
-      "sha256": "543477ff216ec733f900c1d11531d0df8df999399d1c8c660adf13c1595a2665"
+      "bytes": 100816,
+      "sha256": "0495c7e81af1097f7f92f1addb78fb4a2a90fcd6cc17844179bbe5c5314b4a8b"
     },
     {
       "path": "android/player-plugin/src/main/jniLibs/arm64-v8a/libswscale.so",
-      "bytes": 1246744,
-      "sha256": "32a6db3764423b0977be6ee6fd702bafd08614ffa963556f69e3eada39601e3a"
+      "bytes": 1246776,
+      "sha256": "b18ea85b3a2f3427af10a6e5b21d28c2247c0b3d52cde01d0f23165a4e499077"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/compat_manifest.json",

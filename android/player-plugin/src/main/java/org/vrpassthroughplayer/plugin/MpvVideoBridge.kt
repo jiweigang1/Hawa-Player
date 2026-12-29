@@ -201,6 +201,7 @@ internal class MpvVideoBridge(
         val viewProbe = uri in multiviewSources
         /** Insta360 recording: its film (closed after MPV and the layer copy) and the panorama's drawn width. */
         @Volatile var insv: InsvPreflight.Film? = null
+        @Volatile var insvAuto = false
         @Volatile var insvAheadMiB = 0 // of the network cache, for each of the two lenses; 0: a local film
         @Volatile var insvWidth = 0
         val copyFlip = debugProperty("debug.vrpp.layer.copy_flip") != "0"
@@ -515,6 +516,8 @@ internal class MpvVideoBridge(
     @Volatile var pictureQuality = false
     /** RGBA frames instead of the decoder image for the source opened next (Host.rgbaFrames). Set per open. */
     @Volatile var rgbaFramesNext = false
+    /** 下一次打开 OSV：0 自动，1 全景，2 VR180。 */
+    @Volatile var insvMode = 0
     /** Insta360 recordings: hold the picture still by the camera's recorded attitude. Applies at once. */
     @Volatile var insvSteady = true
         set(value) {
@@ -535,7 +538,7 @@ internal class MpvVideoBridge(
                 MpvSourceNative.beginDiscProbe().also { host.discProbe = it }
             }
             try {
-                return InsvPreflight.parse(InsvNative.open(probe, from, beside, tlsCaFile, proxyUrl, dual, named, startMs.toLong(), host.insvAheadMiB))
+                return InsvPreflight.parse(InsvNative.open(probe, from, beside, tlsCaFile, proxyUrl, dual, named, startMs.toLong(), host.insvAheadMiB, insvMode))
             } finally {
                 synchronized(host) { host.discProbe = 0 }
                 MpvSourceNative.closeDiscProbe(probe)
@@ -890,9 +893,9 @@ internal class MpvVideoBridge(
                     }
                 } else null
                 if (film != null) {
-                    path = film.first; host.insv = film.second
+                    path = film.first; host.insvAuto = insvMode == 0; host.insv = film.second
                     host.insvWidth = debugInt("debug.vrpp.insv.width", 0).takeIf { it in 1024..8192 }?.let { it / 8 * 8 }
-                        ?: InsvPreflight.outputWidth(film.second.panoramaWidth, insvWidthCap, host.layerRequested)
+                        ?: InsvPreflight.outputWidth(film.second.panoramaWidth, insvWidthCap, host.layerRequested && !film.second.vr180)
                     InsvNative.steady(film.second.handle, insvSteady)
                     host.quality = false // the copy draws the panorama in place of the picture settings' work
                     android.util.Log.i("QuestInsv", "${film.second.camera}: ${film.second.panoramaWidth} wide drawn at ${host.insvWidth}, " +
@@ -952,7 +955,7 @@ internal class MpvVideoBridge(
                         if (host.closing || stopped) return
                         // A layer return followed at once by an eye-buffer reopen leaves two sources
                         // still terminating (Quest 3, 2026-11-09): wait for a slot like the Surface below.
-                        val output = layerSurfaceLease.selectOutput(host, host.layerRequested,
+                        val output = layerSurfaceLease.selectOutput(host, host.layerRequested && host.insv?.vr180 != true,
                             closingSourcesFillSlots(host), surfaceReleaseWait.expired(android.os.SystemClock.elapsedRealtime()))
                         when (output) {
                             VideoSurfaceLease.Output.WAIT -> {
@@ -1086,6 +1089,13 @@ internal class MpvVideoBridge(
         ?.takeIf { it.startsWith("http://127.0.0.1:") }.orEmpty()
 
     /** A nonblocking snapshot, also available while source resolution/ISO probing is on the worker. */
+    fun insvVr180(id: Int): Int {
+        val host = sessions[id]?.takeIf(::active)?.host ?: return -1
+        if (!host.insvAuto) return -1
+        val film = host.insv ?: return -1
+        return InsvNative.vr180(film.handle)
+    }
+
     fun loadingStatus(id: Int): String {
         val session = sessions[id]?.takeIf(::active) ?: return ""
         val host = session.host
@@ -2110,8 +2120,8 @@ internal class MpvVideoBridge(
         var releaseProducer = true
         try {
             check(source.getBoolean("source_ticket_valid") && source.getBoolean("producer_fence_ready") && source.getBoolean("owner_context_shared"))
-            session.host.insv?.let { source.put("insv", true).put("insv_steady", it.canSteady).put("insv_preview", it.preview).put("insv_lens_missing", it.lensMissing)
-                .put("source_width", it.panoramaWidth).put("source_height", it.panoramaWidth / 2).put("pixel_aspect", 1.0).put("stereo_mode", "mono") }
+            session.host.insv?.let { source.put("insv", true).put("insv_vr180", it.vr180).put("insv_steady", it.canSteady).put("insv_preview", it.preview).put("insv_lens_missing", it.lensMissing)
+                .put("source_width", it.panoramaWidth).put("source_height", it.panoramaWidth / 2).put("pixel_aspect", 1.0).put("stereo_mode", if (it.vr180) "sbs" else "mono") }
             if (source.optBoolean("spatial_video")) session.spatial = true
             if (source.optBoolean("multiview")) rememberMultiview(session.host.uri)
             val width = source.getInt("width"); val height = source.getInt("height")
@@ -2353,10 +2363,10 @@ internal class MpvVideoBridge(
         }
         session.host.insv?.let { film ->
             // The surface holds the panorama; MPV only knows the lens picture it decoded.
-            source.put("insv", true).put("insv_steady", film.canSteady).put("insv_preview", film.preview).put("insv_lens_missing", film.lensMissing).put("multiview", false)
+            source.put("insv", true).put("insv_vr180", film.vr180).put("insv_steady", film.canSteady).put("insv_preview", film.preview).put("insv_lens_missing", film.lensMissing).put("multiview", false)
                 .put("width", session.host.insvWidth).put("height", session.host.insvWidth / 2)
                 .put("source_width", film.panoramaWidth).put("source_height", film.panoramaWidth / 2)
-                .put("pixel_aspect", 1.0).put("stereo_mode", "mono")
+                .put("pixel_aspect", 1.0).put("stereo_mode", if (film.vr180) "sbs" else "mono")
         }
         if (session.host.copy?.views == 2) {
             // The surface holds the full-width pair, as a software-decoded spatial video's frame does.

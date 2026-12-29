@@ -1252,6 +1252,8 @@ class QuestPlayerPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot fun set_mpv_multiview(uri: String) { if (!closed.get()) mpv.rememberMultiview(uri) }
     /** Insta360 recordings: the picture held still by the camera's recorded attitude. */
     @UsedByGodot fun set_mpv_insv_output_width(width: Int) { if (width in 0..8192) mpv.insvWidthCap = width }
+    @UsedByGodot fun get_mpv_insv_vr180(id: Int): Int = mpv.insvVr180(id)
+    @UsedByGodot fun set_mpv_insv_mode(mode: Int) { mpv.insvMode = mode.coerceIn(0, 2) }
     @UsedByGodot fun set_mpv_insv_steady(enabled: Boolean) { mpv.insvSteady = enabled }
     @UsedByGodot fun set_mpv_frame_sequential(enabled: Boolean) { videoFrameSequential = enabled }
     @Volatile private var discTitle = -1

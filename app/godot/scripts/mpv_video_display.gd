@@ -595,6 +595,7 @@ const PairInterpolation := preload("res://scripts/pair_interpolation.gd")
 var layer_enabled := true
 var video_layer: VideoLayer
 var _layer_session := false # the native session decodes into the layer surface
+var _insv_detect_uri := ""
 ## This session was opened on the layer surface; it may report the file incompatible before any frame.
 var _layer_requested := false
 var _network_interleave_compat := false
@@ -1370,7 +1371,11 @@ func open_local(uri: String, title: String, start_ms: int = 0, restore_mode: boo
 	if PlatformMethods.supports(platform, "set_mpv_silent_output"):
 		platform.set_mpv_silent_output(uri == _silent_uri)
 	if software: _layer_blocked_uri = uri # software frames cannot enter the layer's decoder surface
-	var layer := _layer_wanted() and not _eye_buffer_only and uri != _layer_blocked_uri and not disc_menu_open
+	var insv_mode := 0
+	if Naming.dji_osv(uri) and not saved.is_empty():
+		insv_mode = 2 if int(geometry) == Geometry.Geometry.HALF_EQUIRECT and stereo_sbs and not top_bottom else 1
+	_insv_detect_uri = uri if Naming.dji_osv(uri) and insv_mode == 0 and PlatformMethods.supports(platform, "get_mpv_insv_vr180") else ""
+	var layer := _layer_wanted() and not _eye_buffer_only and uri != _layer_blocked_uri and not disc_menu_open and insv_mode != 2 and _insv_detect_uri.is_empty()
 	_layer_alpha_host = layer and alpha_requested and _layer_alpha()
 	# Opened in the eye buffers only for a setting of the moment (colour grade, 3D, Alpha): go to the
 	# layer once that setting is undone, as a session moved off the layer does.
@@ -1408,6 +1413,7 @@ func open_local(uri: String, title: String, start_ms: int = 0, restore_mode: boo
 		frame_sequential = false
 	if PlatformMethods.supports(platform, "set_mpv_frame_sequential"):
 		platform.set_mpv_frame_sequential(frame_sequential)
+	if PlatformMethods.supports(platform, "set_mpv_insv_mode"): platform.set_mpv_insv_mode(insv_mode)
 	if PlatformMethods.supports(platform, "set_mpv_insv_steady"): platform.set_mpv_insv_steady(insta360_steady)
 	# Remembered from an earlier run: the layer session then draws both decoder views from its first frame.
 	if bool(mode_memory.lookup(uri).get("multiview", false)) and PlatformMethods.supports(platform, "set_mpv_multiview"):
@@ -3866,6 +3872,21 @@ func _restore_capture_layout() -> bool:
 		return true
 	return false
 
+func _poll_insv_mode() -> void:
+	if _insv_detect_uri.is_empty() or local_uri != _insv_detect_uri or not media.accepts(media.session_id): return
+	if not PlatformMethods.supports(platform, "get_mpv_insv_vr180"): return
+	var detected := int(platform.get_mpv_insv_vr180(media.session_id))
+	if detected < 0: return
+	_insv_detect_uri = ""
+	var enabled := detected == 1
+	media.format["insv_vr180"] = enabled
+	media.format["stereo_mode"] = "sbs" if enabled else "mono"
+	if enabled: media.format["insv_steady"] = false
+	_layout_pending = {"geometry": Geometry.Geometry.HALF_EQUIRECT if enabled else Geometry.Geometry.EQUIRECT_360,
+		"stereo": enabled, "top_bottom": false}
+	_complete_source_layout()
+	_remember_mode(false)
+
 func _complete_source_layout() -> void:
 	if bool(media.format.get("spatial_video", false)): _spatial_video = true
 	if is_spatial_video():
@@ -3884,8 +3905,11 @@ func _complete_source_layout() -> void:
 		return
 	if _layout_pending == null and not _default_depth_pending: return
 	# Found in the file where the listed title did not say so (a media server's item).
-	if bool(media.format.get("insv", false)) and _layout_pending is Dictionary and not _layout_pending.has("geometry"):
-		_layout_pending = {"geometry": Geometry.Geometry.EQUIRECT_360, "stereo": false}
+	if bool(media.format.get("insv", false)) and _layout_pending is Dictionary:
+		if bool(media.format.get("insv_vr180", false)):
+			_layout_pending = {"geometry": Geometry.Geometry.HALF_EQUIRECT, "stereo": true, "top_bottom": false}
+		elif not _layout_pending.has("geometry"):
+			_layout_pending = {"geometry": Geometry.Geometry.EQUIRECT_360, "stereo": false}
 	var width := int(media.format.width)
 	var height := int(media.format.height)
 	var revise := false
@@ -4339,6 +4363,7 @@ func _present_pending() -> void:
 	media.format_revision = int(claimed.format_revision)
 	media.effect_revision = int(claimed.effect_revision)
 	media.frame_counter += 1
+	if not _insv_detect_uri.is_empty(): call_deferred("_poll_insv_mode")
 	var par := float(claimed.get("pixel_aspect", 1.0))
 	_spatial_video = _spatial_video or bool(claimed.get("spatial_video", false))
 	# Multi-layer HEVC on a two-view hardware decoder: the layer shows one view until the session is

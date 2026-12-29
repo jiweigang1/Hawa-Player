@@ -155,11 +155,11 @@ std::string osv_frame(int generation, const std::string& turn, bool batch = true
     for (int i = 0; i < 40; ++i) entries += text(3, i < 7 ? turned(0, 1, 0, 0) : turn);
     return text(3, text(2, text(generation == 1 ? 9 : 22, turn)) + (batch ? text(3, text(2, text(1, entries))) : ""));
 }
-std::string osv_first(int generation, const std::string& turn, double focal = 1061.58, bool opposed = true) {
+std::string osv_first(int generation, const std::string& turn, double focal = 1061.58, bool opposed = true, bool stereo = false) {
     const double half = std::sqrt(0.5);
     // The first camera's lenses look along its body's -y and +y, the second's along -z and +z.
     const std::string a = generation == 1 ? turned(0, 0, half, -half) : turned(0, 0, 1, 0), b = generation == 1 ? turned(half, half, 0, 0) : turned(1, 0, 0, 0);
-    const std::string about = text(1, text(1, generation == 1 ? "dvtm_oq101.proto" : "dvtm_OQ102.proto") + text(3, "2.0.5") + text(5, "SECRETSERIAL") + text(10, "Osmo Test"));
+    const std::string about = text(1, text(1, stereo ? "dvtm_oq102_3d.proto" : generation == 1 ? "dvtm_oq101.proto" : "dvtm_OQ102.proto") + text(3, "2.0.5") + text(5, "SECRETSERIAL") + text(10, "Osmo Test"));
     const std::string& other = opposed ? b : a;
     const std::string glass = generation == 1 ? text(1, osv_slot(1046, 1921, a)) + text(2, osv_slot(1048, 1911, other)) + text(17, osv_slot(1044, 1921, a)) + text(18, osv_slot(1045, 1911, other)) :
         text(1, osv_slot(1053, 1918, a, true)) + text(2, osv_slot(1050, 1922, other, true)) + text(11, osv_slot(1046, 1919, a, true)) + text(12, osv_slot(1045, 1924, other, true));
@@ -229,6 +229,8 @@ void dji() {
         assert(!read(osv_first(generation, still, 1061.58, false), 3840, &file, &motion, &why));
         assert(why.find("Osmo Test") != std::string::npos && why.find("SECRET") == std::string::npos);
     }
+    assert(read(osv_first(2, turned(1, 0, 0, 0), 1061.58, false, true), 3840, &file, &motion, &why) && motion.vr180);
+    assert(read(osv_first(2, turned(1, 0, 0, 0)), 3840, &file, &motion, &why) && !motion.vr180);
     // 6K: the middle 3776 of 3840. 4K without a focal length of its own: the whole square.
     assert(read(osv_first(1, turned(1, 0, 0, 0), 829.36), 3000, &file, &motion, &why) && near(file.shown, 3776, 1.5));
     assert(read(osv_first(1, turned(1, 0, 0, 0), 0), 1920, &file, &motion, &why) && near(file.shown, 3840));

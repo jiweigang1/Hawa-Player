@@ -19,6 +19,8 @@ class InsvPreflightTest {
             "ten_bit":true,"two_tracks":true,"can_steady":true}""")
         assertEquals(InsvPreflight.Film(7, 7680, "Insta360 X6", true, true, true), value)
         assertTrue(InsvPreflight.parse("""{"handle":8,"panorama_width":6144,"two_tracks":true,"two_files":true}""").twoFiles)
+        assertTrue(InsvPreflight.parse("""{"handle":9,"panorama_width":3840,"vr180":true}""").vr180)
+        assertFalse(InsvPreflight.parse("""{"handle":10,"panorama_width":7680}""").vr180)
     }
     @Test fun aRefusalKeepsItsReasonForTheViewer() {
         fun reason(json: String, remote: Boolean = false): String {

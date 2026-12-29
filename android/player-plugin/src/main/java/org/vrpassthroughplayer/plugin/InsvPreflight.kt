@@ -8,7 +8,7 @@ internal object InsvPreflight {
     data class Film(val handle: Long, val panoramaWidth: Int, val camera: String, val tenBit: Boolean,
                     val twoTracks: Boolean, val canSteady: Boolean, val preview: Boolean = false, val twoFiles: Boolean = false,
                     /** [preview] plays because the other lens's file is not there. */
-                    val lensMissing: Boolean = false)
+                    val lensMissing: Boolean = false, val vr180: Boolean = false)
     class Refused(val reason: String, val detail: String) : Exception("$reason: $detail")
 
     fun candidate(vararg names: String): Boolean = names.any { name ->
@@ -29,7 +29,7 @@ internal object InsvPreflight {
         val width = value.getInt("panorama_width")
         require(width in 512..16384) { "Panorama size $width" }
         return Film(handle, width, value.optString("camera"), value.optBoolean("ten_bit"), value.optBoolean("two_tracks"), value.optBoolean("can_steady"),
-            twoFiles = value.optBoolean("two_files"))
+            twoFiles = value.optBoolean("two_files"), vr180 = value.optBoolean("vr180"))
     }
 
     /** What the player reports for a refusal. A film that cannot be stitched is never shown as raw lens pictures. */

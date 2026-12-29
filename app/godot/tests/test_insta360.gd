@@ -13,6 +13,7 @@ const Info := preload("res://scripts/media_info_page.gd")
 const Facts := preload("res://scripts/media_facts.gd")
 const I18n := preload("res://scripts/i18n.gd")
 const FULL: int = preload("res://scripts/video_geometry.gd").Geometry.EQUIRECT_360
+const HALF: int = preload("res://scripts/video_geometry.gd").Geometry.HALF_EQUIRECT
 const FILM := "VID_20010102_120000_00_054.insv"
 var checks := 0
 var failures: Array[String] = []
@@ -25,7 +26,11 @@ class Widths extends RefCounted:
 
 class Host extends Fixtures.Host:
 	var steady: Array = []
+	var modes: Array = []
+	var detected: int = -1
+	func get_mpv_insv_vr180(_id: int) -> int: return detected
 	func set_mpv_insv_steady(enabled: bool) -> void: steady.append(enabled)
+	func set_mpv_insv_mode(mode: int) -> void: modes.append(mode)
 	func set_layer_picture_quality(_enabled: bool) -> void: pass
 	func enhance_frame_texture() -> void: pass
 	func enhance_layer_texture() -> void: pass
@@ -66,6 +71,7 @@ func _names() -> void:
 	check(chosen.geometry == full and not chosen.stereo, "A 2:1 panorama is not taken for VR180 side by side")
 	check(Naming.insta360("smb://1/a/" + FILM) and Naming.insta360("http://h/a.insv?x=b.mp4") and not Naming.insta360("a.insv.mp4"), "Only by extension")
 	check(not Naming.from_name("insv_LR_180.mp4").is_empty() and Naming.from_name("insv_LR_180.mp4").stereo, "Other names unchanged")
+	check(Naming.dji_osv("CAM_1.OSV?token=a.mp4") and not Naming.dji_osv(FILM), "Only OSV enters the VR180 mode policy")
 
 func _texts() -> void:
 	I18n.use("zh")
@@ -138,6 +144,7 @@ func _run() -> void:
 	check(video.open_local("file:///sdcard/DCIM/" + FILM, FILM), "Open an original")
 	check(video.geometry == FULL and not video.stereo_sbs and not video.top_bottom, "Opens as 360, one picture")
 	check(host.steady == [true], "The backend is told before opening")
+	check(host.modes == [0], "INSV stays on automatic native mode")
 	check(video.insta360_recording(), "Known by name before the first frame")
 	video.picture_quality = true
 	check(not video.picture_quality_available() and video.picture_quality_blocker() == "source", "Picture quality mode steps aside")
@@ -162,6 +169,26 @@ func _run() -> void:
 	menu.toggle()
 	menu._activate(Menu.SCREEN_SETTINGS)
 	check(not offered(menu), "Its settings show no switch")
+	var osv_uri := "file:///sdcard/DCIM/CAM_20200101120000_0001_D.OSV"
+	check(video.open_local(osv_uri, osv_uri.get_file()), "Open an OSV original")
+	check(host.modes == [0, 0, 0], "An OSV without a remembered mode is auto-detected")
+	video.media.begin(1)
+	video.media.state = "open"
+	video.media.format.merge({"width": 5120, "height": 2560, "pixel_aspect": 1.0, "stereo_mode": "mono"}, true)
+	host.detected = 1
+	video._poll_insv_mode()
+	check(video.geometry == HALF and video.stereo_sbs and bool(video.media.format.get("insv_vr180", false)), "First-frame detection selects VR180 SBS and remembers it")
+	video.geometry = HALF
+	video.stereo_sbs = true
+	video.top_bottom = false
+	video._remember_mode(true)
+	check(video.open_local(osv_uri, osv_uri.get_file()), "Reopen remembered OSV VR180")
+	check(host.modes == [0, 0, 0, 2], "Remembered OSV VR180 selects native mode 2")
+	video.geometry = FULL
+	video.stereo_sbs = false
+	video._remember_mode(true)
+	check(video.open_local(osv_uri, osv_uri.get_file()), "Reopen remembered OSV panorama")
+	check(host.modes == [0, 0, 0, 2, 1], "Remembered OSV panorama selects native mode 1")
 	print("insta360 checks=%d failures=%d" % [checks, failures.size()])
 	for failure in failures: push_error(failure)
 	main.free()

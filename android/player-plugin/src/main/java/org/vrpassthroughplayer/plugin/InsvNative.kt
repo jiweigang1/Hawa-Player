@@ -7,7 +7,7 @@ internal object InsvNative {
      * second lens's own file, or empty. [dual] false refuses a film that needs a second decoder; [named] false is for
      * a file that only might be a recording. [aheadMiB]: how much of the second lens is read ahead over a network; 0: local. */
     @JvmStatic external fun open(probe: Long, path: String, otherPath: String, tlsCaFile: String, proxyUrl: String,
-                                 dual: Boolean, named: Boolean, startMs: Long, aheadMiB: Int): String
+                                 dual: Boolean, named: Boolean, startMs: Long, aheadMiB: Int, mode: Int): String
     /** Draws the panorama of MPV's lens picture over the current EGL surface. Copy thread. */
     @JvmStatic external fun draw(handle: Long, buffer: android.hardware.HardwareBuffer, timestampNs: Long, width: Int, height: Int,
                                  outWidth: Int, outHeight: Int, flip: Boolean): Boolean
@@ -15,6 +15,8 @@ internal object InsvNative {
     @JvmStatic external fun releaseGl(handle: Long)
     /** Hold the world still by the camera's recorded attitude, where the file has one. */
     @JvmStatic external fun steady(handle: Long, enabled: Boolean)
+    /** -1：自动首帧判别未完成；0：全景；1：VR180。 */
+    @JvmStatic external fun vr180(handle: Long): Int
     @JvmStatic external fun stats(handle: Long): String
     /** Ends every wait of a closing film; [close] still has to follow. */
     @JvmStatic external fun cancel(handle: Long)

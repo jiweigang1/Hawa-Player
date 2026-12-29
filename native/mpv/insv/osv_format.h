@@ -6,6 +6,7 @@
 // The messages hold the camera's serial number, which must not reach a
 // log. Plain C++ without Android or FFmpeg, so the host test builds it.
 #include "insv_lens.h"
+#include <cctype>
 #include <mutex>
 
 namespace quest::insv {
@@ -14,6 +15,7 @@ struct OsvMotion {
     int generation = 0;       // 1: Osmo 360, 2: Osmo 360 II; the two number their fields differently
     int late = 7;             // entries of a frame's batch, 1000 a second, before the one its picture was taken at
     Matrix mount;             // sensor -> first lens
+    bool vr180 = false;       // OSV 元数据 schema 明确声明立体录制
 };
 
 namespace detail {
@@ -141,6 +143,9 @@ inline bool parse_osv(const uint8_t* data, size_t size, int width, Recording* ou
     out->firmware = words(about, {1, 3}, 48);
     const std::string schema = words(about, {1, 1}, 32);
     *motion = {};
+    std::string kind = schema;
+    std::transform(kind.begin(), kind.end(), kind.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    motion->vr180 = kind.find("3d") != std::string::npos || kind.find("stereo") != std::string::npos || kind.find("vr180") != std::string::npos;
     Matrix place[2];
     for (const int home : {6, 5}) {
         const Bytes block = inside(message, {2, home});
@@ -159,7 +164,7 @@ inline bool parse_osv(const uint8_t* data, size_t size, int width, Recording* ou
         if (motion->generation) break;
     }
     const Matrix between = place[1] * transpose(place[0]);
-    if (!motion->generation || between.m[8] > -0.9) {
+    if (!motion->generation || (!motion->vr180 && between.m[8] > -0.9)) {
         *motion = {};
         *why = "calibration " + out->camera.substr(0, 24) + " " + out->firmware.substr(0, 12) + " " + schema;
         return false;

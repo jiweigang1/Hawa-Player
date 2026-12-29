@@ -69,9 +69,9 @@
   "libraries": [
     {
       "name": "libmpv.so",
-      "sha256": "7e8f0caa1d3070f044026c9335332d10249c999f7ce4550bbf8a91da3c7f47c7",
-      "bytes": 8285160,
-      "built_sha256": "87ebf42189b6fca38e5fd982740d00405e05473b6b79ba1f1fa5de7690f8deb7",
+      "sha256": "06debdfa70067b4e41422323675a895667167ff5a78264c5b571f9050fbc3423",
+      "bytes": 8288776,
+      "built_sha256": "16f49d0bdd3164c983520926a226f4e424cac75446237ab1f48a4754b3cb27a7",
       "needed": [
         "libm.so",
         "libz.so",
@@ -92,9 +92,9 @@
     },
     {
       "name": "libavcodec.so",
-      "sha256": "18a64bcf3eac32cb07fad535cc9ab353ba3f79afc6dd2bef4ef4717b1ee487f3",
+      "sha256": "35736756a378efc0f9401e8161144e9597aa5dda8e094250f6adda48efbeb8d2",
       "bytes": 12575832,
-      "built_sha256": "5232c8ae33df25611d9973e671d5fa3dee27f75fd43413d93065b4fed412f663",
+      "built_sha256": "8f467b23fb361aa6fc5817d88d2caf33d832588cb73eceb71afbf0b573ec5abe",
       "needed": [
         "libswresample.so",
         "libavutil.so",
@@ -108,9 +108,9 @@
     },
     {
       "name": "libavdevice.so",
-      "sha256": "73e2ef561ddddfba23e1b9c7035d0a377ff4fe969e16fc673372f934bb57cb40",
+      "sha256": "072a3039009f13521d6c06c0fe134241e62199b94fc390f0b9725d4f94a58262",
       "bytes": 9328,
-      "built_sha256": "30c50e7ebd3ab6c79a2187c155a35d4c70205120843a2dda6e2bbde10bc34753",
+      "built_sha256": "b9a3c035956de016b55bc1fab5ce7dc8cdb875d4b04288729422fbed46a8f915",
       "needed": [
         "libavformat.so",
         "libavutil.so",
@@ -119,9 +119,9 @@
     },
     {
       "name": "libavfilter.so",
-      "sha256": "c1297ccb461edd7a4e6493940fb4152610affaa85c03022632c8aed7c5bb4770",
-      "bytes": 4303584,
-      "built_sha256": "49e6f57c31f23abaee3fc213245b87dfb1fbf8e61967561151dbef69337e53fd",
+      "sha256": "1d3bb298772a0b52917a9f2bd9e61df056c4dc2f48282385346ad7baabf67bf2",
+      "bytes": 4303744,
+      "built_sha256": "40b70130e35b24e7045b7e7ca0a8a535e409523a7df87e236cd7c12a1bcd2fb0",
       "needed": [
         "libswscale.so",
         "libavformat.so",
@@ -134,9 +134,9 @@
     },
     {
       "name": "libavformat.so",
-      "sha256": "453a8fcd2053a29c4ca0518ad134669c988c88e7951d8f15c0dcc7d5da2f2481",
-      "bytes": 4618640,
-      "built_sha256": "4fd25a54c24e2b469acf52a47e080eac652b88108391bdba3144991c66bdfb07",
+      "sha256": "9e7b0cde962ebe83772bc005192df3a8fd81e7782de8b25c6b72d90cbc878188",
+      "bytes": 4618688,
+      "built_sha256": "4c3c5b820ff5af27780fbe06c9f7773428e5f01857f40a1142bcc7f984c1bd6c",
       "needed": [
         "libavcodec.so",
         "libavutil.so",
@@ -148,9 +148,9 @@
     },
     {
       "name": "libavutil.so",
-      "sha256": "41527224301b13c6285654ef7e16e92f06205f5ea9124fc69b7ef360e4eea27e",
-      "bytes": 740456,
-      "built_sha256": "f2ce9e31e39a33a4c54495d6133a0c6544f98f3a8bcbab8b7493899a64980f13",
+      "sha256": "0d0116597cddf7a9231305491502410d8c1a777f5b22b6cf397d892790182004",
+      "bytes": 740488,
+      "built_sha256": "bb413bf66f2fe669effd82294650d5407d20a6bc4799afd9067c956b429caf90",
       "needed": [
         "libm.so",
         "libandroid.so",
@@ -160,9 +160,9 @@
     },
     {
       "name": "libswresample.so",
-      "sha256": "543477ff216ec733f900c1d11531d0df8df999399d1c8c660adf13c1595a2665",
-      "bytes": 100800,
-      "built_sha256": "dfa2d71a149db506ed2f4546466a8c2ef32a6729eb19c0e3aa0e3393b4788c5b",
+      "sha256": "0495c7e81af1097f7f92f1addb78fb4a2a90fcd6cc17844179bbe5c5314b4a8b",
+      "bytes": 100816,
+      "built_sha256": "abe679a4ac15f0faed8e1070c06f55e81357b86ec26026cf5d5eca0327740e2b",
       "needed": [
         "libavutil.so",
         "libm.so",
@@ -171,9 +171,9 @@
     },
     {
       "name": "libswscale.so",
-      "sha256": "32a6db3764423b0977be6ee6fd702bafd08614ffa963556f69e3eada39601e3a",
-      "bytes": 1246744,
-      "built_sha256": "663f94458040a82907859ab5ddebe83d1a32c9b19435abb76870528b5d38f215",
+      "sha256": "b18ea85b3a2f3427af10a6e5b21d28c2247c0b3d52cde01d0f23165a4e499077",
+      "bytes": 1246776,
+      "built_sha256": "5bcf61533fefec38a551d4f7aea2675bcb51422813702c907c9c267ac5fcf2f1",
       "needed": [
         "libavutil.so",
         "libm.so",
@@ -181,8 +181,9 @@
       ]
     }
   ],
-  "host_packages_sha256": "0d42dd4ec021254111a439214a2681bf37ca44ba2af04a9d97af479f2bd1dd33",
-  "build_receipt_sha256": "37f0ec1826af8bea18c42652e5f45d9374af46c91b72a42117d0c1284e48dcf5",
+  "export_directory": "/mnt/d/DevCache/thru3d-toolchain/mpv/source-frame/arm64-v8a",
+  "host_packages_sha256": "a971ef89136c502770b27773792b8c20f9aea0c1c606ac8b95e6e86b0028f9cf",
+  "build_receipt_sha256": "c121c905d9978c9da94d776f09b3a2110fa17e08efaec989eb151cb1b94884d0",
   "meson": "1.11.0",
   "ninja": "1.11.1",
   "mvc_inputs_sha256": {

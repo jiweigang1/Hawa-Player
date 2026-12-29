@@ -37,6 +37,10 @@ static func _has(name: String, alternatives: String) -> bool:
 static func insta360(file_name: String) -> bool:
 	return file_name.get_slice("?", 0).get_extension().to_lower() in ["insv", "lrv", "osv"]
 
+## DJI 原片有两种投影；INSV 始终沿用现有全景路径。
+static func dji_osv(file_name: String) -> bool:
+	return file_name.get_slice("?", 0).get_extension().to_lower() == "osv"
+
 ## What the name states. Keys appear only when stated: geometry, stereo, top_bottom, swap,
 ## stereo_half, fisheye_fov, alpha, packed, frame_sequential.
 ## packed: an alpha-packed fisheye output (mask in the frame's corners, PTMediaServer

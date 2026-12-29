@@ -1,5 +1,6 @@
 #include "insv_film.h"
 #include "insv_gpu.h"
+#include "vr180_gpu.h"
 #include "insv_motion.h"
 #include "insv_stream.h"
 #include "osv_format.h"
@@ -73,12 +74,18 @@ class OpenFilm final : public Film {
     Recording file;
     LiveAttitude live;
     LensNumbers lens[2];
-    const bool can_level;                // before the reading thread adds to the attitude
+    std::atomic<bool> stereo{false};
+    const bool auto_stereo;
+    bool stereo_decided, stereo_announced;
+    const bool converted_osv;
+    bool stereo_turns_reset = false;
+    std::atomic<bool> can_level{false};                // before the reading thread adds to the attitude
     std::unique_ptr<SecondLens> second;
     int side = 0, track_width = 0, track_height = 0;
     int half = -1;                       // both lenses in one picture: the side of it the first lens is on
     const bool two_files;
     Stitcher gl;
+    Vr180Stitcher vr180_gl;
     SeamWorker seam;
     int64_t looked_us = INT64_MIN;       // film time of the strips on their way or used last; drawing thread
     double looked_since = 0;
@@ -92,8 +99,11 @@ class OpenFilm final : public Film {
 public:
     // `coded`: the first lens's track. `input` holds the second lens as its track `other`; -1: both are in one picture.
     OpenFilm(const AVCodecParameters* coded, std::unique_ptr<Input> input, Recording recording, int other, bool own_file, int64_t start_us,
-             const ReadAhead& ahead, const OsvMotion& motion, int notes) :
-        file(std::move(recording)), can_level(!file.attitude.empty()), two_files(own_file), seam(stick_direction(file)) {
+             const ReadAhead& ahead, const OsvMotion& motion, int notes, int mode) :
+        file(std::move(recording)), stereo(notes >= 0 && (mode == 2 || (mode == 0 && motion.vr180))),
+        auto_stereo(notes >= 0 && mode == 0 && !motion.vr180), stereo_decided(stereo || !auto_stereo), stereo_announced(!auto_stereo || stereo),
+        converted_osv(file.lens[0].angular && !motion.vr180),
+        can_level(!stereo && !auto_stereo && !file.attitude.empty()), two_files(own_file), seam(stick_direction(file)) {
         live.motion = motion;
         track_width = coded->width; track_height = coded->height;
         for (int i = 0; i < 2; ++i) lens[i] = lens_numbers(file, i);
@@ -110,6 +120,8 @@ public:
     int height() const { return track_height; }
     bool two_tracks() const { return second != nullptr; }
     bool can_steady() const { return can_level; }
+    bool stereo_mode() const { return stereo; }
+    int detected_vr180() const override { return stereo_announced ? (stereo ? 1 : 0) : -1; }
     const std::string& camera() const { return name; }
     // Keeps the two pictures meeting at the seam. The strips are some 15 times a second; the table follows a frame or
     // two behind. After a seek the picture waits for its own, or it would be seen moving into place.
@@ -138,17 +150,41 @@ public:
     bool draw(AHardwareBuffer* first, int64_t pts_us, int width, int height, unsigned framebuffer, int out_width, int out_height, bool flip) override {
         if (!first || ended) return false;
         const auto began = std::chrono::steady_clock::now();
-        const Matrix view = steadied ? live.view(file, pts_us) : Matrix{};
         AHardwareBuffer *other = nullptr, *stale = nullptr;
         if (second) other = second->match(pts_us, &stale);
         if (ended) return false;
+        if (auto_stereo && !stereo_decided && !other) return false;
         if (second && !other && partial++ % 120 == 0)
             __android_log_print(ANDROID_LOG_WARN, "QuestInsv", "No second lens for %lld us (%s)", static_cast<long long>(pts_us), stale ? "kept the last" : "left out");
-        const Stitcher::Source a{first, width, height}, b{other ? other : stale, track_width, track_height};
         const auto matched = std::chrono::steady_clock::now();
-        meet(a, other ? &b : nullptr, pts_us);
-        const auto met = std::chrono::steady_clock::now();
-        const bool ok = gl.draw(lens, view, a, b.buffer ? &b : nullptr, half, framebuffer, out_width, out_height, flip);
+        auto met = matched;
+        if (auto_stereo && !stereo_decided) {
+            const Vr180Source a{first, width, height}, b{other, track_width, track_height};
+            bool detected = false;
+            const bool measured = vr180_gl.detect(lens, a, &b, &detected);
+            stereo = measured && detected;
+            stereo_decided = true;
+            stereo_announced = true;
+            can_level = !stereo && !file.attitude.empty();
+            __android_log_print(ANDROID_LOG_INFO, "QuestInsv", "First-frame OSV projection: %s (probe %s)", stereo ? "VR180" : "panorama", measured ? "matched" : "unavailable");
+        }
+        // 改装双前置 OSV 仍带后摄标定；自动和手动 VR180 都必须按双前置绘制。
+        // 原生 VR180 与 Insta360 保留各自的标定矩阵。
+        if (stereo && converted_osv && !stereo_turns_reset) {
+            for (auto& number : lens) std::copy_n(Matrix{}.m, 9, number.turn);
+            stereo_turns_reset = true;
+        }
+        const Matrix view = !stereo && steadied ? live.view(file, pts_us) : Matrix{};
+        bool ok;
+        if (stereo) {
+            const Vr180Source a{first, width, height}, b{other ? other : stale, track_width, track_height};
+            ok = vr180_gl.draw(lens, a, b.buffer ? &b : nullptr, framebuffer, out_width, out_height, flip);
+        } else {
+            const Stitcher::Source a{first, width, height}, b{other ? other : stale, track_width, track_height};
+            meet(a, other ? &b : nullptr, pts_us);
+            met = std::chrono::steady_clock::now();
+            ok = gl.draw(lens, view, a, b.buffer ? &b : nullptr, half, framebuffer, out_width, out_height, flip);
+        }
         const auto done = std::chrono::steady_clock::now();
         draw_us += std::chrono::duration_cast<std::chrono::microseconds>(done - met).count();
         meet_us += std::chrono::duration_cast<std::chrono::microseconds>(met - matched).count();
@@ -158,11 +194,11 @@ public:
                 draw_us.exchange(0) / 300000.0, std::exchange(meet_us, 0) / 300000.0, static_cast<unsigned long long>(finds),
                 finds ? seam.find_us.exchange(0) / 1000.0 / static_cast<double>(finds) : 0.0, apart, stats().c_str());
         }
-        if (drawn == 1) __android_log_print(ANDROID_LOG_INFO, "QuestInsv", "First panorama %dx%d at %lld us, waited %lld ms", out_width, out_height,
+        if (drawn == 1) __android_log_print(ANDROID_LOG_INFO, "QuestInsv", "First %s %dx%d at %lld us, waited %lld ms", stereo ? "VR180" : "panorama", out_width, out_height,
             static_cast<long long>(pts_us), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(matched - began).count()));
         return ok;
     }
-    void release_gl() override { gl.release(); }
+    void release_gl() override { gl.release(); vr180_gl.release(); }
     void hint(int64_t pts_us, Seek kind) override { if (second) second->hint(pts_us, kind); }
     void steady(bool enabled) override { steadied = enabled; }
     void cancel() override { ended = true; if (second) second->cancel(); }
@@ -170,7 +206,7 @@ public:
     void beside(int64_t us) override { if (second && !two_files) second->beside(us); }
     std::string stats() const override {
         return "{\"camera\":\"" + name + "\",\"drawn\":" + std::to_string(drawn) + ",\"partial\":" + std::to_string(partial) +
-            ",\"two_tracks\":" + (second ? "true" : "false") + ",\"two_files\":" + (two_files ? "true" : "false") +
+            ",\"two_tracks\":" + (second ? "true" : "false") + ",\"two_files\":" + (two_files ? "true" : "false") + ",\"vr180\":" + (stereo ? "true" : "false") +
             ",\"second_ahead_ms\":" + std::to_string(second ? second->ahead_ms() : 0) + ",\"second_failed\":" + (second && second->failed() ? "true" : "false") +
             ",\"longest_wait_ms\":" + std::to_string(second ? second->longest_wait_ms.load() : 0) +
             ",\"steady\":" + (can_steady() ? (steadied ? "\"on\"" : "\"off\"") : "\"none\"") + "}";
@@ -198,6 +234,7 @@ struct Request {
     std::string path, other, authorities, proxy;
     bool dual = true;                    // false: no second decoder on this headset
     bool named = true;                   // false: only the name of a renamed file hints at a recording
+    int mode = 0;                        // 0：自动，1：全景，2：DJI OSV VR180
     int64_t start_us = 0;
     int ahead_mib = 0;                   // 0: local
 };
@@ -256,6 +293,7 @@ std::string open_film(const Request& ask, DiscProbe& job) {
     const auto parsing = std::chrono::steady_clock::now();
     OsvMotion motion;
     const int notes = b ? notes_track(format) : -1;
+    if (ask.mode == 2 && notes < 0) return refused("layout", "VR180 needs DJI OSV");
     if (notes >= 0) {
         const auto* entry = avformat_index_get_entry(format->streams[notes], 0);
         std::vector<uint8_t> first(static_cast<size_t>(std::clamp(entry->size, 0, 1 << 20)));
@@ -286,7 +324,7 @@ std::string open_film(const Request& ask, DiscProbe& job) {
     }
     std::shared_ptr<OpenFilm> film;
     try {
-        film = std::make_shared<OpenFilm>(a, pair ? beside.take() : b ? main.take() : nullptr, std::move(recording), other, pair, ask.start_us, ahead, motion, notes);
+        film = std::make_shared<OpenFilm>(a, pair ? beside.take() : b ? main.take() : nullptr, std::move(recording), other, pair, ask.start_us, ahead, motion, notes, ask.mode);
     } catch (const std::exception& failure) { return refused("second_decoder", failure.what()); }
     std::lock_guard<std::mutex> lock(films_mutex);
     const auto handle = ++films_sequence;
@@ -294,7 +332,7 @@ std::string open_film(const Request& ask, DiscProbe& job) {
     return "{\"handle\":" + std::to_string(handle) + ",\"width\":" + std::to_string(film->width()) + ",\"height\":" + std::to_string(film->height()) +
         ",\"panorama_width\":" + std::to_string(film->panorama_width()) + ",\"camera\":\"" + film->camera() + "\"" +
         ",\"ten_bit\":" + (ten_bit ? "true" : "false") + ",\"two_tracks\":" + (film->two_tracks() ? "true" : "false") +
-        ",\"two_files\":" + (pair ? "true" : "false") + ",\"can_steady\":" + (film->can_steady() ? "true" : "false") + "}";
+        ",\"two_files\":" + (pair ? "true" : "false") + ",\"can_steady\":" + (film->can_steady() ? "true" : "false") + ",\"vr180\":" + (film->stereo_mode() ? "true" : "false") + "}";
 }
 } // namespace
 
@@ -309,7 +347,7 @@ namespace quest { std::shared_ptr<DiscProbe> disc_probe_job(int64_t handle); } /
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_vrpassthroughplayer_plugin_InsvNative_open(JNIEnv* env, jclass, jlong probe, jstring path, jstring other, jstring ca, jstring proxy,
-                                                   jboolean dual, jboolean named, jlong start_ms, jint ahead_mib) {
+                                                   jboolean dual, jboolean named, jlong start_ms, jint ahead_mib, jint mode) {
     try {
         const auto job = quest::disc_probe_job(probe);
         quest::insv::Request ask;
@@ -318,6 +356,7 @@ Java_org_vrpassthroughplayer_plugin_InsvNative_open(JNIEnv* env, jclass, jlong p
         ask.dual = dual == JNI_TRUE; ask.named = named == JNI_TRUE;
         ask.start_us = static_cast<int64_t>(start_ms) * 1000;
         ask.ahead_mib = std::min(std::max(static_cast<int>(ahead_mib), 0), 1024);
+        ask.mode = std::min(std::max(static_cast<int>(mode), 0), 2);
         const auto json = quest::insv::open_film(ask, *job);
         return env->NewStringUTF(json.c_str());
     } catch (const std::exception& failure) {
@@ -331,6 +370,11 @@ Java_org_vrpassthroughplayer_plugin_InsvNative_draw(JNIEnv* env, jclass, jlong h
     AHardwareBuffer* buffer = hardware_buffer ? AHardwareBuffer_fromHardwareBuffer(env, hardware_buffer) : nullptr;
     if (!film || !buffer || width <= 0 || height <= 0 || out_width <= 0 || out_height <= 0) return JNI_FALSE;
     return film->draw(buffer, timestamp_ns / 1000, width, height, 0, out_width, out_height, flip == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_org_vrpassthroughplayer_plugin_InsvNative_vr180(JNIEnv*, jclass, jlong handle) {
+    const auto film = quest::insv::find_film(handle);
+    return film ? film->detected_vr180() : -1;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_vrpassthroughplayer_plugin_InsvNative_releaseGl(JNIEnv*, jclass, jlong handle) {

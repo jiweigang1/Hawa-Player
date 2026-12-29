@@ -21,6 +21,7 @@ public:
     virtual void release_gl() = 0;                             // on the drawing context
     virtual void hint(int64_t pts_us, Seek kind) = 0;          // a seek is on its way
     virtual void steady(bool enabled) = 0;
+    virtual int detected_vr180() const = 0;             // -1: 自动首帧判别尚未完成；0: 全景；1: VR180
     virtual void cancel() = 0;                                 // the film is closing: end every wait
     // The second lens has run out of what its own reader brings over the network: hold the film as for MPV's cache.
     virtual bool short_of_data() = 0;
