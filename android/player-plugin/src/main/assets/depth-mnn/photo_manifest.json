@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "backend": "MNN 3.6.1 OpenCL",
+  "model": "Depth Anything V2 Small",
+  "head": "late-upsample",
+  "license": "Apache-2.0",
+  "source_onnx": "models\\source\\depth\\depth_anything_v2_small.onnx",
+  "source_sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+  "input": "src float32 1x3xHxW RGB 0..1 (ImageNet normalization folded)",
+  "output": "depth float32 1x1xHxW relative inverse depth (larger = nearer)",
+  "width": 518,
+  "height": 518,
+  "frozen_onnx_sha256": "a422549b57675e0b5f433c7210d6548fd2117e090f5180eda6d27a3a9fd4b6c7",
+  "mnn_sha256": "17924969505831d83497f75f12e15b8649f1300ff35e8dfe17bb647f8d2ca0bd",
+  "mnn_file": "photo_depth.mnn",
+  "usage": "photo",
+  "dynamic_ops_left": [
+    "Gather",
+    "Resize"
+  ],
+  "frozen_vs_source_rel_max": 3.5669847875396954E-06,
+  "mnn_fp16_weights_vs_frozen_rel_max": 0.004773904103785753
+}

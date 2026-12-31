@@ -1,0 +1,68 @@
+{
+  "env": {
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_ENABLE_TASKS": "true",
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npm run dev)",
+      "Bash(npm run dev:*)",
+      "Bash(node:*)",
+      "Bash(find:*)",
+      "Bash(xargs:*)",
+      "Read(//d/Javaworks/Kode/src/services/**)",
+      "Read(//d/Javaworks/Kode/src/utils/**)",
+      "Read(//d/Javaworks/Kode/src/**)",
+      "Bash(npm run build:*)",
+      "Bash(/dev/null)",
+      "Bash(npm run start)",
+      "Read(//d/Javaworks/Kode/**)",
+      "Bash(npm run type-check:*)",
+      "mcp__notion-mcp__notion-search",
+      "mcp__notion-mcp__notion-get-users",
+      "mcp__notion-mcp__notion-get-teams",
+      "mcp__notion-mcp__notion-create-pages",
+      "mcp__notion-mcp__notion-update-page",
+      "mcp__notion-mcp__notion-fetch",
+      "WebSearch"
+    ],
+    "deny": [
+      "Edit(./README.md)"
+    ],
+    "ask": []
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "supabaseF"
+  ],
+  "hooks": {
+  },
+  "outputStyle": "default",
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "allowedDomains": [
+        "example.com",
+        "api.github.com",
+        "registry.npmjs.org"
+      ]
+    },
+    "filesystem": {
+      "allowWrite": [
+        "/tmp"
+      ],
+      "denyWrite": [
+        ".env",
+        "*.key"
+      ],
+      "denyRead": [
+        "./README.md"
+      ]
+    }
+  },
+  "spinnerTipsEnabled": true
+}

@@ -43,6 +43,15 @@ PATTERNS = {
 
 def check_files(files):
     errors = []
+    runtime_models = {}
+    try:
+        catalog = json.loads(files.get('models/manifest/runtime-assets.json', b'{}'))
+        for asset in catalog.get('assets', []):
+            model_path = asset['path']
+            if model_path.startswith(('rvm-mnn/', 'depth-mnn/')) and model_path.endswith('.mnn'):
+                runtime_models['android/player-plugin/src/main/assets/' + model_path] = (int(asset['bytes']), asset['sha256'])
+    except (KeyError, TypeError, ValueError):
+        errors.append('models/manifest/runtime-assets.json: invalid runtime model catalog')
     for name, data in files.items():
         path = PurePosixPath(name)
         if path.is_absolute() or '..' in path.parts or '\\' in name or ':' in name:
@@ -128,13 +137,18 @@ def check_files(files):
             errors.append(f'{name}: unreviewed sound recording')
         source_pins = {**USB_SOURCE_PINS, **IMAGE_SOURCE_PINS}
         approved_source = name in source_pins
+        approved_runtime_model = name in runtime_models
+        if approved_runtime_model:
+            expected_bytes, expected_sha256 = runtime_models[name]
+            if len(data) != expected_bytes or hashlib.sha256(data).hexdigest() != expected_sha256:
+                errors.append(f'{name}: runtime model differs from versioned catalog')
         if approved_source and hashlib.sha256(data).hexdigest() != source_pins[name]:
             errors.append(f'{name}: source archive differs from reviewed upstream bytes')
         if approved_font and (len(data) != 6844 or hashlib.sha256(data).hexdigest() != FONT_PINS[name]):
             errors.append(f'{name}: font differs from reviewed OFL subset')
         if approved_mesh and (len(data) != 38584 or hashlib.sha256(data).hexdigest() != HAND_BUFFER_PINS[name]):
             errors.append(f'{name}: hand mesh differs from reviewed MIT asset')
-        if FORBIDDEN_PARTS.intersection(part.lower() for part in path.parts) or (path.suffix.lower() in FORBIDDEN_SUFFIXES and not approved_mesh and not approved_source):
+        if FORBIDDEN_PARTS.intersection(part.lower() for part in path.parts) or (path.suffix.lower() in FORBIDDEN_SUFFIXES and not approved_mesh and not approved_source and not approved_runtime_model):
             errors.append(f'{name}: excluded directory or binary asset')
         if name.startswith(('models/narration/', 'android/player-plugin/src/main/assets/narration/')):
             errors.append(f'{name}: excluded narration payload cache')
@@ -149,12 +163,12 @@ def check_files(files):
             errors.append(f'{name}: excluded signing identity or local credential configuration')
         if path.name.lower().startswith(('readme', 'changelog')) and name not in {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md', 'third_party/README.md'}:
             errors.append(f'{name}: internal documentation excluded')
-        if len(data) > 25 * 1024 * 1024:
+        if len(data) > 25 * 1024 * 1024 and not approved_runtime_model:
             errors.append(f'{name}: unexpected file over 25 MiB')
         try:
             value = data.decode('utf-8')
         except UnicodeDecodeError:
-            if path.suffix.lower() not in {'.png', '.jpg', '.jpeg', '.webp', '.mp4', '.jar'} and not approved_mesh and not approved_font and not approved_source and not approved_audio and not approved_pinyin:
+            if path.suffix.lower() not in {'.png', '.jpg', '.jpeg', '.webp', '.mp4', '.jar'} and not approved_mesh and not approved_font and not approved_source and not approved_audio and not approved_pinyin and not approved_runtime_model:
                 errors.append(f'{name}: unreviewed binary type')
             continue
         for label, pattern in PATTERNS.items():

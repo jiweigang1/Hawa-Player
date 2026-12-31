@@ -62,6 +62,11 @@ void main() {
     PFNEGLDESTROYIMAGEKHRPROC destroy = nullptr;
     PFNGLEGLIMAGETARGETTEXTURE2DOESPROC target = nullptr;
     GLuint program = 0, textures[2] = {};
+    struct Locations {
+        GLint first = -1, second = -1, turn = -1, focal = -1, centre = -1, area = -1, inside = -1;
+        GLint k = -1, bent = -1, prism = -1, xi = -1, angular = -1, fifth = -1;
+        GLint flip = -1, net = -1, eye = -1;
+    } uniform;
     bool refused = false;
 
     static GLuint build() {
@@ -99,6 +104,13 @@ void main() {
         if (!client || !create || !destroy || !target) return false;
         program = build();
         if (!program) return false;
+        auto at = [this](const char* name) { return glGetUniformLocation(program, name); };
+        uniform.first = at("first"); uniform.second = at("second");
+        uniform.turn = at("turn"); uniform.focal = at("focal"); uniform.centre = at("centre");
+        uniform.area = at("area"); uniform.inside = at("inside"); uniform.k = at("k");
+        uniform.bent = at("bent"); uniform.prism = at("prism"); uniform.xi = at("xi");
+        uniform.angular = at("angular"); uniform.fifth = at("fifth"); uniform.flip = at("flip");
+        uniform.net = at("net"); uniform.eye = at("eye");
         glGenTextures(2, textures);
         refused = false;
         return true;
@@ -198,28 +210,25 @@ private:
             glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
         if (ok) {
-            auto at = [this](const char* name) { return glGetUniformLocation(program, name); };
-            glUniform1i(at("first"), 0); glUniform1i(at("second"), 1);
-            glUniformMatrix3fv(at("turn"), 2, GL_TRUE, turn);
-            glUniform2fv(at("focal"), 2, focal); glUniform2fv(at("centre"), 2, centre);
-            glUniform2fv(at("area"), 2, area); glUniform4fv(at("inside"), 2, inside);
-            glUniform4fv(at("k"), 2, k); glUniform4fv(at("bent"), 2, bent); glUniform4fv(at("prism"), 2, prism);
-            glUniform1fv(at("xi"), 2, xi); glUniform1fv(at("angular"), 2, angular); glUniform1fv(at("fifth"), 2, fifth);
-            glUniform1i(at("flip"), flip);
+            glUniform1i(uniform.first, 0); glUniform1i(uniform.second, 1);
+            glUniformMatrix3fv(uniform.turn, 2, GL_TRUE, turn);
+            glUniform2fv(uniform.focal, 2, focal); glUniform2fv(uniform.centre, 2, centre);
+            glUniform2fv(uniform.area, 2, area); glUniform4fv(uniform.inside, 2, inside);
+            glUniform4fv(uniform.k, 2, k); glUniform4fv(uniform.bent, 2, bent); glUniform4fv(uniform.prism, 2, prism);
+            glUniform1fv(uniform.xi, 2, xi); glUniform1fv(uniform.angular, 2, angular); glUniform1fv(uniform.fifth, 2, fifth);
+            glUniform1i(uniform.flip, flip);
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
             glViewport(0, 0, width, height);
             glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
-            constexpr int kAcross = 256, kDown = 128, kBands = 4;
-            const GLint net = at("net"), eyeLocation = at("eye");
+            // 保持原有网格与投影，仅避免分段 flush 打断移动 GPU 的批次与 tiler。
+            constexpr int kAcross = 256, kDown = 128;
+            glUniform3i(uniform.net, kAcross, kDown, 0);
             for (int eye = 0; eye < 2; ++eye) {
-                glUniform1i(eyeLocation, eye);
-                for (int band = 0; band < kBands; ++band) {
-                    glUniform3i(net, kAcross, kDown, kDown / kBands * band);
-                    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (kAcross + 1), kDown / kBands);
-                    glFlush();
-                }
+                glUniform1i(uniform.eye, eye);
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (kAcross + 1), kDown);
             }
         }
+        // 调用方会在返回后释放或复用解码图像；引入跨帧 fence 持有前仍需在此等待 GPU。
         glFinish();
         if (probe && ok) {
             std::array<uint8_t, kProbeWidth * kProbeHeight * 4> pixels{};

@@ -4,9 +4,9 @@
 
 ## 公开范围与构建条件
 
-公开仓库包含应用源码、必要资源、构建与模型修改脚本、第三方来源和测试。模型权重、编译依赖、签名密钥、个人媒体和研发记录不进入 Git。
+公开仓库包含应用源码、必要资源、构建与模型修改脚本、第三方来源、测试，以及纳入版本控制的 Android 运行时模型权重。外部语音包、训练/源模型、编译依赖、签名密钥、个人媒体和研发记录不进入 Git。
 
-**全新克隆尚不能在缺少外部工具链和匹配模型时直接生成 APK。** 默认使用轻量抠图模型「新模型（测试）」，「标准」使用蒸馏后的循环 RVM。构建时需另行提供两个匹配版本的模型。具体文件、SHA256、导入方式和复现边界见 [模型说明](MODELS.md)。本快照不宣称已经完成现有 APK 的完整对应源码交付。
+**全新克隆仍需外部构建工具链和其他非模型资源。** 默认使用轻量抠图模型「新模型（测试）」，「标准」使用蒸馏后的循环 RVM。两个匹配版本的模型均已纳入 Android 运行时资产。具体文件、SHA256、替换方式和复现边界见 [模型说明](MODELS.md)。本快照不宣称已经完成现有 APK 的完整对应源码交付。
 
 不依赖模型和 Android SDK 的源码检查：
 
@@ -16,21 +16,22 @@ $env:GODOT_EXE = (Get-Command godot).Source
 ./tools/Test-Source.ps1
 ```
 
-Android 构建需先完成 [环境准备](BUILD.md)，再导入自行取得且有权使用的版本匹配模型：
+Android 构建需先完成 [环境准备](BUILD.md)。运行时权重已纳入版本控制，仅在替换或恢复模型时重新导入：
 
 ```powershell
 $env:THRU3D_TOOL_ROOT = Join-Path $HOME '.cache/thru3d-toolchain'
-./tools/Import-ModelAssets.ps1 -FromDirectory ./external-model-assets
+# 仅在替换/恢复权重时执行：
+# ./tools/Import-ModelAssets.ps1 -FromDirectory ./external-model-assets
 ./tools/Build-Player.ps1 -ToolRoot $env:THRU3D_TOOL_ROOT -UsePreparedModelAssets -XrVendor Quest
 ./tools/Build-Player.ps1 -ToolRoot $env:THRU3D_TOOL_ROOT -UsePreparedModelAssets -XrVendor Pico
 ./tools/Build-Player.ps1 -ToolRoot $env:THRU3D_TOOL_ROOT -UsePreparedModelAssets -XrVendor OpenXR
 ```
 
-可重建输出放在忽略的 `build/output/`，短期数据放在 `tmp/`。正式发布归档、签名资料和个人备份使用持久目录，并始终排除于公开 Git。自行生成的签名不一定可以覆盖已有发行版。Quest/PICO 分别使用对应厂商导出预设；标准 OpenXR 目标要求设备具备兼容运行时，PICO/通用打包检查不等同于真机验证。运行所需的 MIT 手部 glTF 网格随源码保留，AI 权重不入 Git。
+可重建输出放在忽略的 `build/output/`，短期数据放在 `tmp/`。正式发布归档、签名资料和个人备份使用持久目录，并始终排除于公开 Git。自行生成的签名不一定可以覆盖已有发行版。Quest/PICO 分别使用对应厂商导出预设；标准 OpenXR 目标要求设备具备兼容运行时，PICO/通用打包检查不等同于真机验证。运行所需的 MIT 手部 glTF 网格随源码保留，Android 运行时 AI 权重同样纳入 Git。
 
 ## 目录与操作
 
-`app/godot` 包含场景、菜单、着色器和语言；`android` 包含 Kotlin 插件和 JVM 测试；`native` 包含 JNI 与推理/渲染；`tools` 包含构建和验证；`models` 只保存契约、哈希和许可；`third_party` 保存依赖来源与声明。
+`app/godot` 包含场景、菜单、着色器和语言；`android` 包含 Kotlin 插件和 JVM 测试；`native` 包含 JNI 与推理/渲染；`tools` 包含构建和验证；`models` 保存契约、哈希和许可，Android 运行时权重位于 `android/player-plugin/src/main/assets/`；`third_party` 保存依赖来源与声明。
 
 左 Menu 打开菜单，用手柄射线指向并按对应扳机选择。媒体库、设置、列表弹层及图片菜单中，摇杆只用于滚动并隔离播放快捷动作。普通视频控制条显示时仍可用摇杆快进/快退、音量和沉浸缩放；指针捕获期间屏蔽快捷动作，退出列表或结束捕获后须回中再触发。也支持手部指向和捏合。桌面模式用于开发预览。
 

@@ -4,9 +4,9 @@ Source-release scope, development entry points and detailed controls moved here 
 
 ## Source release
 
-This repository contains application source, build scripts, third-party source pins/patches, and tests. Model weights, compiled dependencies, signing keys, personal media and development records are excluded.
+This repository contains application source, build scripts, third-party source pins/patches, tests, and versioned Android runtime model weights. External narration/listening packs, training/source weights, compiled dependencies, signing keys, personal media and development records are excluded.
 
-**A fresh clone does not yet build an APK without external dependencies and the exact runtime models.** The default is the lightweight New (test) portrait model. Standard selects the distilled recurrent RVM. Supply both version-matched graphs separately. See [model requirements](MODELS.md) before starting an Android build. This source snapshot is not presented as a complete corresponding-source offer for an existing APK.
+**A fresh clone still needs the external build toolchain and other non-model resources.** The default is the lightweight New (test) portrait model. Standard selects the distilled recurrent RVM. Both version-matched graphs are versioned under the Android runtime assets. See [model requirements](MODELS.md) before replacing them or starting an Android build. This source snapshot is not presented as a complete corresponding-source offer for an existing APK.
 
 The desktop Godot tests and native depth-stabilizer test can run without model weights or an Android toolchain.
 
@@ -28,7 +28,7 @@ libmpv / FFmpeg → decoder Surface or shared textures → OpenXR layers / Godot
 | `native` | JNI media bridge, rendering and inference backends |
 | `cloud/openlist` | Embedded OpenList Go adapter and synthetic tests |
 | `tools` | Build, conversion and verification entry points |
-| `models` | Model contracts, checksums and licenses; no weights |
+| `models` | Model contracts, checksums and licenses; versioned Android runtime weights live under `android/player-plugin/src/main/assets/` |
 | `third_party` | Dependency sources, patches, provenance and notices |
 | `benchmarks`, `tests` | Verification programs and synthetic fixtures |
 
@@ -44,11 +44,12 @@ $env:GODOT_EXE = (Get-Command godot).Source
 ./tools/Test-Source.ps1
 ```
 
-For Android, prepare the pinned toolchain and externally supplied, version-matched models as described in [BUILD.md](BUILD.md):
+For Android, prepare the pinned toolchain as described in [BUILD.md](BUILD.md). Runtime weights are already versioned; rerun the importer only when replacing or restoring them:
 
 ```powershell
 $env:THRU3D_TOOL_ROOT = Join-Path $HOME '.cache/thru3d-toolchain'
-./tools/Import-ModelAssets.ps1 -FromDirectory ./external-model-assets
+# Optional when replacing/restoring weights:
+# ./tools/Import-ModelAssets.ps1 -FromDirectory ./external-model-assets
 ./tools/Build-Player.ps1 -ToolRoot $env:THRU3D_TOOL_ROOT -UsePreparedModelAssets -XrVendor Quest
 # PICO uses a separate export preset and vendor loader.
 ./tools/Build-Player.ps1 -ToolRoot $env:THRU3D_TOOL_ROOT -UsePreparedModelAssets -XrVendor Pico

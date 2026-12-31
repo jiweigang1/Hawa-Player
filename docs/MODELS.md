@@ -1,6 +1,6 @@
 # Runtime models
 
-No model weights are stored in this Git repository. `models/manifest/runtime-assets.json` records the exact runtime MNN files, their sizes, SHA256 and conversion manifests. Model licenses remain in `models/licenses`.
+The Android runtime MNN weights under `android/player-plugin/src/main/assets/` are versioned in Git so model updates have an auditable history. `models/manifest/runtime-assets.json` records their exact sizes, SHA256 and conversion manifests, and model licenses remain in `models/licenses`. External narration/listening packs, training/source weights and temporary recovery directories remain excluded.
 
 The default video and web model is Thru3D depth. ZipDepth remains selectable. Still images use independent models. Supply both Thru3D graphs separately. See the [model notices](../third_party/player-licenses/thru3d-depth.txt) and the checked metadata in `models/manifest/`.
 
@@ -30,9 +30,9 @@ Import without trusting the supplied files' own metadata:
 ./tools/Import-ModelAssets.ps1 -VerifyOnly
 ```
 
-The importer checks every model against the committed catalog before copying, reconstructs the model manifests, and installs the license notices. Models land in ignored Android assets. Do not commit them. The prepared-assets build mode supports ordinary Debug/Release builds; full numerical diagnostics require additional reference models and generated oracles.
+The importer checks every model against the committed catalog before copying, reconstructs the model manifests, and installs the license notices. Models land in versioned Android assets: commit weight changes together with the updated catalog/manifests and validation evidence. The prepared-assets build mode supports ordinary Debug/Release builds; full numerical diagnostics require additional reference models and generated oracles.
 
-**There is no hosted download for the project-distilled student in this initial source release.** A matching, independently obtained model directory is required for an APK build. Do not invent a release URL or substitute an upstream file while retaining the student's checksums. The importer fails explicitly if the files are missing or wrong. Source-only tests do not need these files.
+**There is no hosted download for the project-distilled student.** Normal checkouts use the versioned Android runtime assets. An independently obtained, matching model directory is only needed to restore or replace those weights. Do not invent a release URL or substitute an upstream file while retaining the student's checksums. The importer fails explicitly if supplied files are missing or wrong.
 
 ## Source and transformations
 
@@ -66,11 +66,11 @@ Re-training on other media will generally produce different student weights and 
 
 ## Licenses
 
-The upstream RVM code is GPL-3.0; the project records its reused/sliced student weights as GPL-derived. The actual weight grant and appropriate modifiable form must be considered when distributing them. Depth Anything V2 **Small** weights are Apache-2.0; Base/Large/Giant have different terms. Excluding weights from Git does not settle obligations for APKs that embed them. See [licensing scope](LICENSING.md).
+The upstream RVM code is GPL-3.0; the project records its reused/sliced student weights as GPL-derived. The actual weight grant and appropriate modifiable form must be considered when distributing them. Depth Anything V2 **Small** weights are Apache-2.0; Base/Large/Giant have different terms. Tracking weights in Git does not settle obligations for repositories or APKs that distribute them. See [licensing scope](LICENSING.md).
 
 ## Runtime Alpha sizes
 
-The global inference-size choice is 256/320/384/512 (default 320), using the version-matched modified RVM contract above. This is not a general model-weight selector. First use of a size can prepare for about a minute while the existing size remains usable. No weights or private preparation caches are published. New Alpha processing-limit settings default to 30 FPS; saved settings take precedence, and actual throughput depends on device and media.
+The global inference-size choice is 256/320/384/512 (default 320), using the version-matched modified RVM contract above. This is not a general model-weight selector. First use of a size can prepare for about a minute while the existing size remains usable. No external narration packs or private preparation caches are published; Android runtime weights are versioned as described above. New Alpha processing-limit settings default to 30 FPS; saved settings take precedence, and actual throughput depends on device and media.
 
 ## Subtitle narration
 
@@ -188,7 +188,7 @@ Motion matching, outline guidance and their blend add work. Quest 2/3 unattended
 
 New (test) is the default for video, web and photo matting. The lightweight network starts from RVM encoder weights and uses the existing tensor interface. It can retain more of a person and may also keep some background. Standard selects the recurrent RVM model. The two graphs have different hashes. Normal builds require both, even when only one is selected.
 
-The [deployment manifest](../models/manifest/matte_lite.json) identifies the graph and converted file. The prepared-assets path verifies all eight runtime files. For conversion-based preparation, supply both matching files at the paths recorded in the manifest. This repository contains neither model weights nor training data.
+The [deployment manifest](../models/manifest/matte_lite.json) identifies the graph and converted file. The prepared-assets path verifies all eight runtime files. For conversion-based preparation, supply both matching files at the paths recorded in the manifest. Android runtime weights are versioned as described above; training data remains excluded.
 
 Motion-aware interpolation is enabled by default for CPU and GPU matting. The new 60 fps limit and 40 fps default on newer devices are caps. Check the mask rate on the information page to see actual throughput.
 

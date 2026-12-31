@@ -3764,13 +3764,13 @@
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/compat_manifest.json",
-      "bytes": 1185,
-      "sha256": "b4fc5b5f0069864d56e6b59a543d308295540a2b06c896504c4c1cff4f40d295"
+      "bytes": 1116,
+      "sha256": "ea2610c86a9ab728c4fadd0abfc63c9b79db03eea93fad1dec02b799461ae294"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/cpu_manifest.json",
-      "bytes": 1179,
-      "sha256": "1566e7262d0df5100e4658412e01eb32612f87521e26e9a28e58589eff035b82"
+      "bytes": 1110,
+      "sha256": "38a1b3d6f35b2f9458fb169796fff7b5a53c6ef20cdbbb753f51af20555d839a"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/depth_compat.mnn",
@@ -3809,13 +3809,13 @@
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/pano_manifest.json",
-      "bytes": 1477,
-      "sha256": "4a17e547b77b720d01556c76b7c3c6155ca22ea160c9d5ac815b4d320ac027e3"
+      "bytes": 1185,
+      "sha256": "ee252ed08be214d68ea294e01bc488c3652548fd06db0d3824155abaa8d952ad"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/pano_vulkan_manifest.json",
-      "bytes": 1600,
-      "sha256": "ccc49bd609fabbc5c2952df45a3ac940f8dfc3e898e944e1f1f4e59f48912032"
+      "bytes": 1245,
+      "sha256": "4524b119ba43fc34ae917e1e5b068b879bb76d4342322df77d3a6c86a93c2ae8"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/photo_depth.mnn",
@@ -3829,18 +3829,18 @@
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/photo_fast_manifest.json",
-      "bytes": 1183,
-      "sha256": "d2145ad23ccf87f62b716b13e81ef64568857dedc873b51eb5d7e3468062250c"
+      "bytes": 1114,
+      "sha256": "1cc12def22c839193651308d0fe963529a7aa23696be2b626ca588ab681a6246"
     },
     {
       "path": "android/player-plugin/src/main/assets/depth-mnn/photo_manifest.json",
-      "bytes": 1050,
-      "sha256": "b8373d590e826430a7a60e9223266b5ba6d907ebc43570e70ce2b934a64afe8e"
+      "bytes": 920,
+      "sha256": "83d0a4fc492616571484a5e3e4908fab2062f22a7ded8d039372967de0a95860"
     },
     {
       "path": "android/player-plugin/src/main/assets/rvm-mnn/manifest.json",
-      "bytes": 7033,
-      "sha256": "e331f857519a4ca4c9861a3aba8cb5a2e0cd19a123ec48c87c8b2e7284345996"
+      "bytes": 3446,
+      "sha256": "0c2aaeaeb438a5c982fc9c98f83e368167d98e6da432f4289c6feda2025820e9"
     },
     {
       "path": "android/player-plugin/src/main/assets/rvm-mnn/rvm.mnn",
@@ -3855,7 +3855,7 @@
     {
       "path": "android/player-plugin/src/main/assets/rvm-mnn/rvm_lite.mnn",
       "bytes": 7705064,
-      "sha256": "d3fdbf3939ea31eac2e9d4f708549374a2c7ecc56c31cf6654b9f555751676b7"
+      "sha256": "48fc97ca89930f2696033485b4415e6698ff6802a8daa5219e8698861e4e2b47"
     },
     {
       "path": "models/narration/moss-nano-int8-kv-penalty-20261204/MOSS-Audio-Tokenizer-Nano-ONNX/codec_browser_onnx_meta.json",

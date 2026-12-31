@@ -37,9 +37,21 @@ local.properties
 /app/godot/android/
 /app/godot/addons/godotopenxrvendors/
 /app/godot/addons/quest_player/bin/
-/android/player-plugin/src/main/assets/rvm/
-/android/player-plugin/src/main/assets/rvm-mnn/
-/android/player-plugin/src/main/assets/depth-mnn/
+# Version Android runtime model weights with their manifests; external/training payloads stay ignored.
+!/android/player-plugin/src/main/assets/**/*.mnn
+!/android/player-plugin/src/main/assets/**/*.onnx
+!/android/player-plugin/src/main/assets/**/*.ort
+!/android/player-plugin/src/main/assets/**/*.model
+!/android/player-plugin/src/main/assets/**/*.param
+!/android/player-plugin/src/main/assets/**/*.bin
+# Diagnostic, experimental and downloadable payloads remain local.
+/android/player-plugin/src/main/assets/narration/
+/android/player-plugin/src/main/assets/listening/
+/android/player-plugin/src/main/assets/rvm/reference/
+/android/player-plugin/src/main/assets/rvm/**/*.bin
+/android/player-plugin/src/main/assets/rvm/**/*.param
+/android/player-plugin/src/main/assets/rvm-mnn/rvm_candidate.mnn
+/android/player-plugin/src/main/assets/rvm-mnn/rvm_quality.mnn
 /android/player-plugin/src/main/jniLibs/
 /android/player-plugin/src/debug/jniLibs/
 /models/source/

@@ -6,6 +6,11 @@
 *.webp binary
 *.mp4 binary
 *.jar binary
+*.mnn binary
+*.onnx binary
+*.ort binary
+*.param binary
+*.pkl binary
 *.bin binary
 *.otf binary
 third_party/pinyin_simp/* -text
